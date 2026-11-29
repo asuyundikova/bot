@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys'
+import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState, fetchLatestWaWebVersion } from '@whiskeysockets/baileys'
 import pino from 'pino'
 import QRCode from 'qrcode'
 import { toRecord, pnDigits, canSend } from './extract.mjs'
@@ -107,9 +107,30 @@ async function drainOutbox () {
 }
 setInterval(() => { drainOutbox().catch(e => console.error('outbox', e.message)) }, 3000)
 
+let waVersion = null
+let firstStart = true
+
 async function start () {
+  if (firstStart) {
+    firstStart = false
+    // остатки прошлых неудачных привязок мешают (код 428) — новая привязка начинается с чистого листа
+    const credsFile = path.join(AUTH, 'creds.json')
+    if (fs.existsSync(credsFile) && !readJSON(credsFile, {}).registered) {
+      fs.rmSync(AUTH, { recursive: true, force: true })
+      fs.mkdirSync(AUTH, { recursive: true })
+    }
+  }
+  if (!waVersion) {
+    // актуальная версия WhatsApp Web: со старой (зашитой в библиотеку) сервер закрывает соединение
+    try {
+      const v = await fetchLatestWaWebVersion()
+      if (v?.version) waVersion = v.version
+    } catch {}
+    console.error('WA web version', waVersion ? waVersion.join('.') : 'bundled')
+  }
   const { state, saveCreds } = await useMultiFileAuthState(AUTH)
   const sock = makeWASocket({
+    ...(waVersion ? { version: waVersion } : {}),
     auth: state,
     logger,
     browser: (Browsers[BROWSER[0]] || Browsers.macOS)(BROWSER[1] || 'Desktop'), // macOS:Desktop — так приходит полная история

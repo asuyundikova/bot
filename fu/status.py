@@ -77,6 +77,15 @@ def build() -> str:
                  "--no-pager"])
     lines += ["", "## Предупреждения и ошибки за 2 часа (номера, почта и тексты скрыты)", "```",
               mask(errs)[-6000:] or "нет", "```"]
+    # что было перед каждым падением за 2 часа (traceback пишется с обычным приоритетом и выше не попадает)
+    for u in UNITS:
+        svc = u.replace(".timer", ".service")
+        log = _run(["journalctl", "-u", svc, "--since", "-2h", "-o", "cat", "--no-pager"])
+        if "Failed with result" in log or "Traceback" in log:
+            lines_ = log.splitlines()
+            idx = [i for i, l in enumerate(lines_) if "Traceback" in l or "Failed with result" in l]
+            chunk = "\n".join(lines_[max(0, idx[-1] - 25): idx[-1] + 3])
+            lines += ["", f"### {svc}: последнее падение за 2 часа", "```", mask(chunk)[-3000:], "```"]
     # у упавших служб — хвост журнала (traceback пишется с обычным приоритетом и выше не попадает)
     for u in UNITS:
         svc = u.replace(".timer", ".service")
