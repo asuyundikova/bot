@@ -122,11 +122,22 @@ def tag_posts(posts: list[dict], chunk: int = 12) -> list[dict]:
             "relevant=false для рекламы курсов, мемов, вакансий, постов не про недвижимость ОАЭ и пустых анонсов.\n\n"
             + body
         )
-        res = llm.ask_json(prompt, TAG_SCHEMA)
         by_id = {p["id"]: p for p in part}
-        for it in res.get("items", []):
-            if it.get("id") in by_id:
-                out.append({**by_id[it["id"]], **it})
+        for attempt in range(2):  # пропущенные моделью посты — ещё одна попытка, иначе они теряются
+            try:
+                res = llm.ask_json(prompt, TAG_SCHEMA)
+            except Exception as e:
+                log.warning("tag_posts: %s", e)
+                res = {}
+            for it in res.get("items", []):
+                if it.get("id") in by_id:
+                    out.append({**by_id.pop(it["id"]), **it})
+            if not by_id:
+                break
+            body = "\n\n".join(f"### id={p['id']} дата={p['date']}\n{p['text'][:2500]}" for p in by_id.values())
+            prompt = prompt.split("\n\n### id=")[0] + "\n\n" + body
+        if by_id:
+            log.warning("tag_posts: не размечены %s", ", ".join(by_id))
     return out
 
 
@@ -249,7 +260,7 @@ def collect() -> dict:
     with (CFG.news_dir / "raw" / f"{day}.jsonl").open("a", encoding="utf-8") as f:
         f.write("".join(json.dumps(p, ensure_ascii=False) + "\n" for p in fresh))
     tagged = tag_posts(fresh)
-    _mark_seen([p["id"] for p in fresh if ":" in p["id"]])
+    _mark_seen([t["id"] for t in tagged if ":" in t["id"]])  # неразмеченные — снова в следующий раз
     relevant = [t for t in tagged if t.get("relevant")]
     with db.conn() as c:
         for t in tagged:
