@@ -1,0 +1,9 @@
+[Unit]
+Description=Follow-up: queue every Monday after news
+
+[Timer]
+OnCalendar=Mon *-*-* 09:40:00 Asia/Dubai
+Persistent=true
+
+[Install]
+WantedBy=timers.target

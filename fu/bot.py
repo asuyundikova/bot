@@ -1,0 +1,342 @@
+"""Telegram-бот follow-up: приём экспортов, проверка списка, карточки очереди и отметки."""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+import traceback
+from collections import Counter
+from datetime import date
+
+from . import db, importer, news, queue, rules, tg
+from .config import CFG
+from .store import get_store
+
+log = logging.getLogger("fu.bot")
+
+HELP = """<b>Follow-up</b>
+Пришли сюда экспорт чатов WhatsApp (.zip или .txt, без медиа) — можно пачкой.
+
+/import — разобрать присланные чаты и подтянуть лиды из таблицы
+/review — проверить список: ⭐ перспективный / ✅ оставить / 🗑 убрать
+/queue — собрать очередь сейчас (обычно сама по понедельникам)
+/news — собрать новости сейчас (обычно сами каждое утро)
+/stats — сводка
+/find имя или телефон — карточка человека
+/note телефон текст — добавить заметку"""
+
+# что ждём от Аиды следующим сообщением: ("edit"|"reply_note"|"regen", card_id)
+pending_input: dict[int, tuple[str, int]] = {}
+review_list: list[str] = []
+busy = threading.Lock()
+
+
+def run_bg(title: str, fn, done):
+    """Долгие операции (LLM) — в фоне, чтобы бот продолжал принимать кнопки."""
+    if not busy.acquire(blocking=False):
+        tg.send("⏳ Уже идёт другая операция, подожди пару минут.")
+        return
+
+    def worker():
+        try:
+            tg.send(f"⏳ {title}…")
+            done(fn())
+        except Exception as e:
+            log.exception(title)
+            tg.send(f"❌ {tg.esc(title)}: {tg.esc(str(e))[:1500]}")
+        finally:
+            busy.release()
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+# ---------- команды ----------
+
+def cmd_import(_args):
+    def job():
+        res = {"chats": importer.import_inbox()}
+        try:
+            res["leads"] = importer.import_leads()
+        except Exception as e:
+            res["leads"] = {"error": str(e)}
+        return res
+
+    def done(res):
+        c, l = res["chats"], res["leads"]
+        lines = [f"✅ Чаты: файлов {c.get('files', 0)}, чатов {c.get('chats', 0)}, "
+                 f"новых {c.get('added', 0)}, обновлено {c.get('updated', 0)}, ошибок {c.get('errors', 0)}"]
+        if c.get("my_name"):
+            lines.append(f"Твои сообщения в экспорте подписаны как: <b>{tg.esc(c['my_name'])}</b> "
+                         "(если не так — впиши FU_MY_NAMES в .env)")
+        if "error" in l:
+            lines.append(f"⚠️ Лиды: {tg.esc(l['error'])[:300]}")
+        elif "skipped" in l:
+            lines.append(f"Лиды: {tg.esc(l['skipped'])}")
+        else:
+            lines.append(f"Лиды: в таблице {l['leads']}, новых {l['added']}, обновлено {l['updated']}")
+        lines.append("Дальше — /review, чтобы проверить список.")
+        tg.send("\n".join(lines))
+
+    run_bg("Разбираю переписки (минута на ~5 чатов)", job, done)
+
+
+def _review_card(i: int) -> tuple[str, list]:
+    row = get_store().get(review_list[i])
+    if not row:
+        return "Контакт уже не найден", []
+    role = {"client": "клиент", "broker": "брокер"}.get(row.get("role"), row.get("role") or "?")
+    txt = (f"<b>{tg.esc(row.get('name') or row['key'])}</b> · {tg.esc(role)} · "
+           f"{('+' + tg.esc(row['phone'])) if row.get('phone') else '<i>нет телефона</i>'}\n"
+           f"Запрос: {tg.esc(row.get('interest'))}\n"
+           f"Район/тип/бюджет: {tg.esc(row.get('area'))} / {tg.esc(row.get('property_type'))} / {tg.esc(row.get('budget'))}\n"
+           f"Отправляли: {tg.esc(row.get('sent'))}\n"
+           f"Остановились: {tg.esc(row.get('last_topic'))}\n"
+           f"Последний контакт: {tg.esc(row.get('last_contact'))} · приоритет от агента: {tg.esc(row.get('priority'))}\n"
+           f"<i>{i + 1} из {len(review_list)}</i>")
+    btn = [[{"text": "⭐ Перспективный", "callback_data": f"r:hot:{i}"},
+            {"text": "✅ Оставить", "callback_data": f"r:ok:{i}"}],
+           [{"text": "🗑 Убрать", "callback_data": f"r:drop:{i}"},
+            {"text": "⏭ Потом", "callback_data": f"r:later:{i}"}]]
+    return txt, btn
+
+
+def cmd_review(_args):
+    global review_list
+    rows = [r for r in get_store().all()
+            if not (r.get("checked") or "").strip() and r.get("status") not in ("excluded", "do_not_contact", "closed")]
+    rows.sort(key=lambda r: (r.get("priority") or "2", r.get("last_contact") or ""), reverse=False)
+    review_list = [r["key"] for r in rows]
+    if not review_list:
+        tg.send("Всё проверено 👍")
+        return
+    tg.send(f"На проверку: {len(review_list)}. Без телефона в очередь не попадут — впиши номер в таблицу.")
+    txt, btn = _review_card(0)
+    tg.send(txt, btn)
+
+
+def cmd_queue(args):
+    limit = int(args[0]) if args and args[0].isdigit() else None
+    run_bg("Собираю очередь и пишу тексты", lambda: queue.build(limit),
+           lambda r: tg.send(f"Готово: карточек {r['cards']}" + (f", ошибок {len(r['errors'])}" if r["errors"] else "")))
+
+
+def cmd_news(_args):
+    if not CFG.news_channels:
+        tg.send("Каналы не заданы: впиши FU_NEWS_CHANNELS в .env (через запятую, без @).")
+        return
+    run_bg("Собираю новости", news.collect,
+           lambda r: tg.send(f"📰 Новых постов {r['fetched']}, полезных {r['relevant']}"
+                             + (f"\n⚠️ {tg.esc('; '.join(r['errors']))}" if r["errors"] else "")))
+
+
+def cmd_stats(_args):
+    rows = get_store().all()
+    st = Counter(r.get("status") or "new" for r in rows)
+    roles = Counter(r.get("role") or "?" for r in rows)
+    checked = sum(1 for r in rows if (r.get("checked") or "").lower() in ("yes", "да"))
+    eligible = len([r for r in rows if not rules.why_not(r)])
+    with db.conn() as c:
+        cards = Counter(r["status"] for r in c.execute(
+            "SELECT status FROM cards WHERE created_at >= date('now','-7 day')"))
+        nnews = c.execute("SELECT count(*) FROM news WHERE relevant=1").fetchone()[0]
+    tg.send(f"👥 Всего {len(rows)} · клиенты {roles.get('client', 0)} · брокеры {roles.get('broker', 0)}\n"
+            f"Проверено {checked} · можно писать сейчас {eligible}\n"
+            f"Статусы: {tg.esc(', '.join(f'{k} {v}' for k, v in st.most_common()))}\n"
+            f"За 7 дней: отправлено {cards.get('sent', 0) + cards.get('replied', 0)}, "
+            f"ответили {cards.get('replied', 0)}, ждут {cards.get('pending', 0)}\n"
+            f"📰 Новостей в базе: {nnews}")
+
+
+def cmd_find(args):
+    q = " ".join(args).lower().strip()
+    if not q:
+        tg.send("/find имя или телефон")
+        return
+    hits = [r for r in get_store().all() if q in (r.get("name") or "").lower() or q.lstrip("+") in r.get("phone", "")]
+    if not hits:
+        tg.send("Не нашла")
+        return
+    for r in hits[:5]:
+        tg.send(f"<b>{tg.esc(r.get('name'))}</b> +{tg.esc(r.get('phone'))} · {tg.esc(r.get('role'))} · {tg.esc(r.get('status'))}\n"
+                f"Запрос: {tg.esc(r.get('interest'))}\nОстановились: {tg.esc(r.get('last_topic'))}\n"
+                f"Последний контакт: {tg.esc(r.get('last_contact'))} · follow-up: {tg.esc(r.get('last_followup'))}\n"
+                f"Почему не в очереди: {tg.esc(rules.why_not(r) or 'может попасть')}")
+
+
+def cmd_note(args):
+    if len(args) < 2:
+        tg.send("/note телефон текст")
+        return
+    store = get_store()
+    from .phones import normalize
+    key = normalize(args[0], CFG.default_country_code) or args[0]
+    row = store.get(key)
+    if not row:
+        tg.send("Не нашла такой номер")
+        return
+    note = " ".join(args[1:])
+    store.update(key, notes=((row.get("notes") + " | ") if row.get("notes") else "") + f"{date.today()}: {note}")
+    tg.send("📝 Записала")
+
+
+COMMANDS = {"/import": cmd_import, "/review": cmd_review, "/queue": cmd_queue, "/news": cmd_news,
+            "/stats": cmd_stats, "/find": cmd_find, "/note": cmd_note}
+
+
+# ---------- обработка апдейтов ----------
+
+def on_document(msg):
+    doc = msg["document"]
+    name = doc.get("file_name") or "chat.txt"
+    if not name.lower().endswith((".zip", ".txt")):
+        tg.send("Нужен .zip или .txt из «Экспорт чата» → «Без медиафайлов».")
+        return
+    if doc.get("file_size", 0) > 20 * 1024 * 1024:
+        tg.send("Файл больше 20 МБ — экспортируй без медиа.")
+        return
+    CFG.ensure_dirs()
+    dest = CFG.inbox_dir / f"{int(time.time() * 1000)}-{name.replace('/', '_')}"
+    tg.download(doc["file_id"], dest)
+    n = len([p for p in CFG.inbox_dir.iterdir() if p.is_file()])
+    tg.send(f"📥 {tg.esc(name)} — в очереди на разбор: {n}. Когда пришлёшь все — /import")
+
+
+def on_text(msg):
+    text = (msg.get("text") or "").strip()
+    chat_id = msg["chat"]["id"]
+    if text.startswith("/"):
+        parts = text.split()
+        cmd = parts[0].split("@")[0].lower()
+        pending_input.pop(chat_id, None)
+        if cmd in ("/start", "/help"):
+            tg.send(HELP)
+        elif cmd in COMMANDS:
+            COMMANDS[cmd](parts[1:])
+        else:
+            tg.send(HELP)
+        return
+    waiting = pending_input.pop(chat_id, None)
+    if not waiting:
+        tg.send("Команды — /help. Экспорт чата можно просто прислать файлом.")
+        return
+    kind, cid = waiting
+    card = queue.get_card(cid)
+    if not card:
+        return
+    row = get_store().get(card["key"])
+    if kind == "edit":
+        card["text"] = text
+        card["reason"] = (card.get("reason") or "") + " · текст Аиды"
+        queue.save_card(card)
+        queue.post_card(card, row)  # новая карточка с новой ссылкой
+    elif kind == "regen":
+        def job():
+            res = queue.write_message(row, [card["text"]], instruction="" if text == "-" else text)
+            card.update(text=res["text"], news_id=res.get("news_id", ""), reason=res.get("reason", ""))
+            queue.save_card(card)
+            queue.post_card(card, row)
+            return None
+        run_bg("Переписываю", job, lambda _r: None)
+    elif kind == "reply_note":
+        if text != "-":
+            get_store().update(card["key"], last_topic=f"{date.today()}: {text}")
+            get_store().log(card["key"], card["name"], "что ответил", text)
+        tg.send("Записала ✍️")
+
+
+def on_callback(cq):
+    data = cq.get("data", "")
+    tg.api("answerCallbackQuery", callback_query_id=cq["id"])
+    chat_id = cq["message"]["chat"]["id"]
+    kind, action, ident = (data.split(":", 2) + ["", "", ""])[:3]
+    if kind == "c":
+        card = queue.get_card(int(ident))
+        if not card:
+            return
+        row = get_store().get(card["key"])
+        if action in ("sent", "replied", "stop", "skip"):
+            queue.mark(card, action)
+            queue.refresh_card(card, row)
+            if action == "replied":
+                pending_input[chat_id] = ("reply_note", card["id"])
+                tg.send(f"Что ответил(а) {tg.esc(card['name'])}? Коротко одной строкой (или «-»).")
+        elif action == "edit":
+            pending_input[chat_id] = ("edit", card["id"])
+            tg.send("Пришли свой текст целиком — сделаю новую ссылку.")
+        elif action == "regen":
+            pending_input[chat_id] = ("regen", card["id"])
+            tg.send("Что поменять? Например: «короче», «на вы», «без новости, спроси про бюджет». Или «-».")
+    elif kind == "r":
+        i = int(ident)
+        if i >= len(review_list):
+            tg.send("Список устарел — /review")
+            return
+        key = review_list[i]
+        store = get_store()
+        if action == "hot":
+            store.update(key, checked="yes", priority="1", status="active")
+        elif action == "ok":
+            row = store.get(key) or {}
+            store.update(key, checked="yes", status="active" if row.get("status") in ("", "new") else row.get("status"))
+        elif action == "drop":
+            store.update(key, checked="no", status="excluded")
+        label = {"hot": "⭐ перспективный", "ok": "✅ оставлен", "drop": "🗑 убран", "later": "⏭ потом"}[action]
+        tg.edit(cq["message"]["message_id"], cq["message"].get("text", "")[:3500] + f"\n\n{label}")
+        if i + 1 < len(review_list):
+            txt, btn = _review_card(i + 1)
+            tg.send(txt, btn)
+        else:
+            tg.send("Проверка закончена. /queue — собрать первую очередь.")
+
+
+def handle(update):
+    msg = update.get("message")
+    cq = update.get("callback_query")
+    user = (msg or cq or {}).get("from", {})
+    if CFG.tg_owner_id == 0:
+        if msg:
+            tg.send(f"Твой Telegram id: <code>{user.get('id')}</code>. Впиши его в .env как FU_TG_OWNER_ID и перезапусти.",
+                    chat_id=msg["chat"]["id"])
+        return
+    if user.get("id") != CFG.tg_owner_id:
+        return  # чужих молча игнорируем
+    if cq:
+        on_callback(cq)
+    elif msg and msg.get("document"):
+        on_document(msg)
+    elif msg and msg.get("text"):
+        on_text(msg)
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if not CFG.tg_token:
+        raise SystemExit("FU_TG_TOKEN не задан в .env")
+    tg.api("setMyCommands", commands=[
+        {"command": c.strip("/"), "description": d} for c, d in [
+            ("/review", "проверить список"), ("/queue", "собрать очередь"), ("/import", "разобрать чаты и лиды"),
+            ("/news", "собрать новости"), ("/stats", "сводка"), ("/find", "найти человека"), ("/help", "помощь")]])
+    offset = db.kv_get("tg_offset", 0)
+    log.info("bot started")
+    while True:
+        try:
+            updates = tg.api("getUpdates", timeout=60, offset=offset, allowed_updates=["message", "callback_query"])
+        except Exception as e:
+            log.warning("getUpdates: %s", e)
+            time.sleep(5)
+            continue
+        for u in updates:
+            offset = u["update_id"] + 1
+            db.kv_set("tg_offset", offset)
+            try:
+                handle(u)
+            except Exception:
+                log.error(traceback.format_exc())
+                try:
+                    tg.send("❌ Ошибка, подробности в журнале: journalctl -u followup-bot")
+                except Exception:
+                    pass
+
+
+if __name__ == "__main__":
+    main()

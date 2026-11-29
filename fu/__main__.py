@@ -1,0 +1,132 @@
+"""CLI: python -m fu <команда>. Этим же пользуются таймеры systemd и агент Claude Code на сервере."""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+from pathlib import Path
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="fu", description="Follow-up: контакты, очередь, новости")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("bot", help="запустить Telegram-бота (long polling)")
+    sub.add_parser("check", help="проверить настройки: Telegram, Google, Claude")
+    imp = sub.add_parser("import", help="разобрать data/inbox (+ файлы из аргументов) и лиды")
+    imp.add_argument("files", nargs="*", type=Path)
+    sub.add_parser("leads", help="только лиды из таблицы партнёра")
+    q = sub.add_parser("queue", help="собрать очередь и отправить карточки в Telegram")
+    q.add_argument("--limit", type=int)
+    q.add_argument("--dry", action="store_true", help="только показать, кого выберет, без LLM и Telegram")
+    sub.add_parser("news", help="собрать новости с каналов")
+    sub.add_parser("stats", help="сводка в Telegram")
+    a = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    if a.cmd == "bot":
+        from .bot import main as bot_main
+        bot_main()
+    elif a.cmd == "check":
+        sys.exit(check())
+    elif a.cmd == "import":
+        from . import importer
+        if a.files:
+            importer.import_files(a.files)
+        out = {"chats": importer.import_inbox()}
+        try:
+            out["leads"] = importer.import_leads()
+        except Exception as e:
+            out["leads"] = {"error": str(e)}
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+    elif a.cmd == "leads":
+        from . import importer
+        print(json.dumps(importer.import_leads(), ensure_ascii=False, indent=2))
+    elif a.cmd == "queue":
+        from . import queue, rules
+        from .store import get_store
+        if a.dry:
+            rows = get_store().all()
+            for r in rules.pick(rows, a.limit):
+                print(f"{r.get('name')}\t+{r.get('phone')}\t{r.get('role')}\tприоритет {r.get('priority')}\t"
+                      f"последний контакт {r.get('last_contact')}")
+            blocked = Counter_why(rows)
+            print("\nне попали:", json.dumps(blocked, ensure_ascii=False))
+        else:
+            print(json.dumps(queue.build(a.limit), ensure_ascii=False, indent=2))
+    elif a.cmd == "news":
+        from . import news, tg
+        res = news.collect()
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        if res["errors"]:
+            tg.send("⚠️ Новости: " + tg.esc("; ".join(res["errors"]))[:1500])
+    elif a.cmd == "stats":
+        from .bot import cmd_stats
+        cmd_stats([])
+
+
+def Counter_why(rows):
+    from collections import Counter
+
+    from . import rules
+    c = Counter()
+    for r in rows:
+        w = rules.why_not(r)
+        if w:
+            c[w.split(" 20")[0]] += 1
+    return dict(c)
+
+
+def check() -> int:
+    from .config import CFG
+    ok = True
+
+    def say(flag, text):
+        nonlocal ok
+        ok &= flag
+        print(("✅ " if flag else "❌ ") + text)
+
+    # Telegram
+    try:
+        from . import tg
+        me = tg.api("getMe")
+        say(True, f"Telegram-бот @{me['username']}")
+        say(CFG.tg_owner_id != 0, f"FU_TG_OWNER_ID = {CFG.tg_owner_id or 'не задан — напиши боту /start, он пришлёт id'}")
+    except Exception as e:
+        say(False, f"Telegram: {e}")
+    # Google
+    if CFG.contacts_sheet_id:
+        try:
+            from .store import get_store
+            n = len(get_store().all())
+            say(True, f"Google-таблица contacts доступна, строк: {n}")
+        except Exception as e:
+            say(False, f"Google-таблица contacts: {e!r}")
+    else:
+        print("⚠️  FU_CONTACTS_SHEET_ID не задан — контакты будут в data/contacts.csv")
+    if CFG.leads_sheet_id:
+        try:
+            import gspread
+            gc = gspread.service_account(filename=CFG.google_sa_json)
+            ws = gc.open_by_key(CFG.leads_sheet_id).get_worksheet(0)
+            header = ws.row_values(1)
+            from .importer import map_lead_columns
+            m = map_lead_columns(header)
+            say(bool(m["phone"]), f"Таблица лидов: колонки {header}; распознано: "
+                                  + ", ".join(f"{k}={[header[i] for i in v]}" for k, v in m.items()))
+        except Exception as e:
+            say(False, f"Таблица лидов: {e!r}")
+    # Claude
+    try:
+        from . import llm
+        r = llm.ask_json("Ответь ok=true", {"type": "object", "properties": {"ok": {"type": "boolean"}},
+                                            "required": ["ok"]}, timeout=120)
+        say(bool(r.get("ok")), f"Claude Code отвечает (модель {CFG.claude_model})")
+    except Exception as e:
+        say(False, f"Claude Code: {e}")
+    print("Каналы новостей:", ", ".join(CFG.news_channels) or "не заданы")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    main()

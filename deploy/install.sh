@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Установка на VPS: bash deploy/install.sh  (из папки репозитория, от пользователя, под которым залогинен Claude Code)
+set -euo pipefail
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$DIR"
+RUN_USER="$(id -un)"
+RUN_HOME="$HOME"
+CLAUDE_PATH="$(command -v claude || true)"
+[ -n "$CLAUDE_PATH" ] || { echo "❌ claude не найден в PATH — сначала установи и залогинь Claude Code"; exit 1; }
+PATH_VALUE="$(dirname "$CLAUDE_PATH"):/usr/local/bin:/usr/bin:/bin"
+
+command -v python3 >/dev/null || { echo "❌ нужен python3"; exit 1; }
+python3 -m venv .venv 2>/dev/null || { sudo apt-get update && sudo apt-get install -y python3-venv && python3 -m venv .venv; }
+.venv/bin/pip install -q --upgrade pip
+.venv/bin/pip install -q -r requirements.txt
+mkdir -p data secrets && chmod 700 secrets
+[ -f .env ] || { cp .env.example .env; chmod 600 .env; echo "⚠️  создан .env — заполни его и запусти скрипт ещё раз"; exit 0; }
+
+SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo"
+for f in deploy/*.service deploy/*.timer; do
+  sed -e "s#__DIR__#$DIR#g" -e "s#__USER__#$RUN_USER#g" -e "s#__HOME__#$RUN_HOME#g" -e "s#__PATH__#$PATH_VALUE#g" \
+    "$f" | $SUDO tee "/etc/systemd/system/$(basename "$f")" >/dev/null
+done
+$SUDO systemctl daemon-reload
+$SUDO systemctl enable --now followup-bot.service followup-news.timer followup-queue.timer
+$SUDO systemctl restart followup-bot.service
+echo "✅ установлено. Проверка:"
+.venv/bin/python -m fu check || true
+systemctl list-timers 'followup-*' --no-pager || true

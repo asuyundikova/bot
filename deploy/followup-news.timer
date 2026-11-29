@@ -1,0 +1,9 @@
+[Unit]
+Description=Follow-up: news every morning
+
+[Timer]
+OnCalendar=*-*-* 07:10:00 Asia/Dubai
+Persistent=true
+
+[Install]
+WantedBy=timers.target
