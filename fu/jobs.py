@@ -46,6 +46,33 @@ def _report():
     return "Отчёт о состоянии отправлен"
 
 
+def _demo():
+    """Две карточки-примера с вымышленным клиентом — показать, как выглядят и копируются тексты."""
+    from . import copilot, queue, tg
+    card = {"id": 0, "key": "demo", "name": "Олег (ПРИМЕР)", "phone": "971500000000", "status": "pending",
+            "text": "Олег, добрый день! Это Аида. Вы говорили, что вернётесь в конце октября. Sobha открыла продажи "
+                    "новой башни в Hartland 2: 1–3BR, сдача Q4 2028, план 60/40. Скинуть планировки 2BR под ваш бюджет?",
+            "reason": "искал 2BR в Sobha Hartland до 2.5M; новость о новой башне — повод"}
+    row = {"role": "client", "interest": "2BR в Sobha Hartland, до 2.5M AED", "last_contact": "2026-10-02"}
+    tg.send("👇 <b>Пример карточки follow-up</b> (клиент вымышленный, кнопки отметок в примере не работают)")
+    tg.send(queue.card_text(card, row), [b for b in queue.card_buttons(card) if any("url" in x or "copy_text" in x for x in b)])
+    d = {"id": 0, "key": "demo", "phone": "971500000000", "status": "draft",
+         "reply": "Sara, hi! Found 2 options for a 2BR in Dubai Hills within AED 2.2M, both with 60/40 plans. "
+                  "Shall I send floorplans?",
+         "res": {"summary": "Ищет 2BR для жизни в Dubai Hills, бюджет до 2.2M, переезд через год.", "stage": "choosing",
+                 "needs": {"budget": "до 2.2M AED", "areas": "Dubai Hills", "unit_types": "2BR", "purpose": "для жизни",
+                           "timeline": "сдача до 2027", "payment": "план оплаты", "must_have": "", "other": ""},
+                 "missing": ["нужна ли ипотека"], "flags": [],
+                 "options": [{"project": "Проект A (пример)", "developer": "Emaar", "area": "Dubai Hills",
+                              "unit": "2BR 1,150 sqft", "price": "AED 2.1M", "payment_plan": "60/40",
+                              "handover": "Q2 2027", "why": "в бюджете и в районе", "source": "пример"}],
+                 "reply": "", "reply_alt": "", "next_questions": [], "crm_note": ""}}
+    tg.send("👇 <b>Пример карточки помощника</b>")
+    tg.send(copilot.card_text(d, "Sara (ПРИМЕР)"),
+            [b for b in copilot.buttons(d) if any("url" in x or "copy_text" in x for x in b)])
+    return "Примеры карточек отправлены"
+
+
 JOBS = {
     "crm_sync": ("Обновить список из CRM", _crm_sync, lambda: CFG.crm_enabled),
     "news": ("Собрать новости", _news, lambda: True),
@@ -53,6 +80,7 @@ JOBS = {
     "crm_evening": ("Вечернее напоминание CRM", _crm_evening, lambda: CFG.crm_enabled),
     "queue": ("Собрать очередь follow-up", _queue, lambda: True),
     "report": ("Отчёт о состоянии", _report, lambda: True),
+    "demo": ("Примеры карточек", _demo, lambda: True),
 }
 ALL = ["crm_sync", "news", "crm_watch", "crm_evening", "queue", "report"]
 

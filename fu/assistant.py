@@ -28,7 +28,7 @@ SCHEMA = {
                 "type": {"type": "string", "enum": ["run_jobs", "analyze_client", "crm_note", "crm_status"]},
                 "jobs": {"type": "array", "items": {"type": "string",
                                                     "enum": ["all", "crm_sync", "news", "crm_watch", "crm_evening",
-                                                             "queue", "report"]}},
+                                                             "queue", "report", "demo"]}},
                 "phone": {"type": "string", "description": "Телефон клиента цифрами с кодом страны"},
                 "lead_id": {"type": "string"},
                 "client_name": {"type": "string"},
@@ -49,7 +49,7 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
 службой systemd). Команды вне безопасного списка Аида подтверждает кнопкой — это нормально, просто делай.
 Если меняешь код этого репозитория — закоммить и запушь в текущую ветку сразу (иначе автообновление встанет).
 Действия бота (поле actions):
-- run_jobs — задачи системы: all (всё по расписанию сразу), crm_sync, news, crm_watch, crm_evening, queue, report;
+- run_jobs — задачи системы: all (всё по расписанию сразу), crm_sync, news, crm_watch, crm_evening, queue, report, demo (пример карточек);
 - analyze_client — помощник разберёт переписку клиента и пришлёт карточку с вариантами и готовым ответом (нужен phone);
 - crm_note / crm_status — запись в CRM; бот спросит подтверждение у Аиды кнопкой (нужен lead_id).
 Запрещено: отправлять сообщения в WhatsApp, писать в CRM мимо actions, удалять данные без явной просьбы, показывать \
