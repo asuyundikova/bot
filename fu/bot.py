@@ -372,7 +372,10 @@ def on_text(msg):
 
 def on_callback(cq):
     data = cq.get("data", "")
-    tg.api("answerCallbackQuery", callback_query_id=cq["id"])
+    try:  # бот был занят дольше 15 с — Telegram уже не принимает ответ, но нажатие всё равно обрабатываем
+        tg.api("answerCallbackQuery", callback_query_id=cq["id"])
+    except Exception:
+        pass
     chat_id = cq["message"]["chat"]["id"]
     kind, action, ident = (data.split(":", 2) + ["", "", ""])[:3]
     if kind == "c":

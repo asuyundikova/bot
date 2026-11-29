@@ -184,6 +184,26 @@ def handle(text: str) -> None:
 _model = None
 
 
+def decode_audio(path, rate: int = 16000):
+    """OGG/Opus из Telegram -> моно float32 16 кГц. Своё декодирование: встроенное в faster-whisper
+    передаёт в av.open() параметр, которого в новых версиях av нет (TypeError: metadata_errors)."""
+    import av
+    import numpy as np
+
+    chunks = []
+    with av.open(str(path), mode="r") as container:
+        stream = container.streams.audio[0]
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=rate)
+        for frame in container.decode(stream):
+            for out in resampler.resample(frame):
+                chunks.append(out.to_ndarray().reshape(-1))
+        for out in resampler.resample(None):
+            chunks.append(out.to_ndarray().reshape(-1))
+    if not chunks:
+        return np.zeros(0, dtype=np.float32)
+    return (np.concatenate(chunks).astype(np.float32) / 32768.0)
+
+
 def transcribe(path) -> str:
     """Расшифровка голосового на сервере (faster-whisper, без внешних сервисов)."""
     global _model
@@ -191,5 +211,5 @@ def transcribe(path) -> str:
     if _model is None:
         _model = WhisperModel(CFG.stt_model, device="cpu", compute_type="int8",
                               download_root=str(CFG.data_dir / "whisper"))
-    segments, _info = _model.transcribe(str(path), beam_size=1, vad_filter=True)
+    segments, _info = _model.transcribe(decode_audio(path), beam_size=1, vad_filter=True)
     return " ".join(s.text.strip() for s in segments).strip()

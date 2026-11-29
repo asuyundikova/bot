@@ -13,7 +13,7 @@ UNITS = ["followup-bot.service", "followup-wa.service", "followup-news.timer", "
 _MASK = [
     (re.compile(r"\+?\d[\d\s\-()]{6,}\d"), "<num>"),
     (re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), "<email>"),
-    (re.compile(r"«[^»]*»|\"[^\"]{20,}\""), "<text>"),
+    (re.compile(r"«[^»]*»"), "<text>"),
 ]
 
 

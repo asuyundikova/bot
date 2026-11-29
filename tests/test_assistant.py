@@ -100,3 +100,23 @@ def test_free_text_and_voice_go_to_assistant(sent, tmp_cfg, monkeypatch):
     assert any("🎙" in t for t, _ in sent)
     bot.handle({"update_id": 3, "message": {"from": {"id": 999}, "chat": {"id": 999}, "text": "rm -rf /"}})
     assert len(got) == 2  # чужих не слушаем
+
+
+def test_decode_telegram_voice(tmp_path):
+    """Голосовое Telegram (OGG/Opus) декодируется в 16 кГц моно — без встроенного декодера faster-whisper."""
+    av = pytest.importorskip("av")
+    np = pytest.importorskip("numpy")
+    p = tmp_path / "v.ogg"
+    out = av.open(str(p), "w", format="ogg")
+    st = out.add_stream("libopus", rate=48000)
+    st.layout = "mono"
+    sig = (0.3 * np.sin(2 * np.pi * 440 * np.arange(48000) / 48000)).astype(np.float32)
+    fr = av.AudioFrame.from_ndarray(sig.reshape(1, -1), format="flt", layout="mono")
+    fr.sample_rate = 48000
+    for pk in st.encode(fr):
+        out.mux(pk)
+    for pk in st.encode(None):
+        out.mux(pk)
+    out.close()
+    a = assistant.decode_audio(p)
+    assert a.dtype == np.float32 and 15000 < len(a) < 17500 and 0.2 < abs(a).max() < 0.4
