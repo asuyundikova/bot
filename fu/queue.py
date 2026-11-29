@@ -98,13 +98,15 @@ def card_text(card: dict, row: dict | None = None) -> str:
     status = {"pending": "", "sent": "\n\n✅ <b>Отправлено</b>", "replied": "\n\n💬 <b>Ответил</b>",
               "stop": "\n\n⛔ <b>Больше не писать</b>", "skipped": "\n\n⏭ Пропущено",
               "expired": "\n\n⌛ Истекло"}.get(card.get("status", "pending"), "")
-    return f"{head}\n<i>{chr(10).join(ctx)}</i>\n\n{tg.esc(card['text'])}{status}"
+    return (f"{head}\n<i>{chr(10).join(ctx)}</i>\n\n✍️ Текст (нажми на блок — скопируется только он):\n"
+            f"{tg.copy_block(card['text'])}{status}")
 
 
 def card_buttons(card: dict) -> list[list[dict]]:
     cid = card["id"]
     url = phones.wa_link(card["phone"], card["text"])
-    rows = [[{"text": "📲 Открыть в WhatsApp", "url": url}]] if url else []
+    first = ([{"text": "📲 Открыть в WhatsApp", "url": url}] if url else []) + tg.copy_button(card["text"])
+    rows = [first] if first else []
     if card.get("status", "pending") == "pending":
         rows += [
             [{"text": "✅ Отправила", "callback_data": f"c:sent:{cid}"},

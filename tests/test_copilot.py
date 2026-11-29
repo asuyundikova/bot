@@ -106,3 +106,21 @@ def test_worth_analyzing():
     assert not copilot.worth_analyzing("Спасибо!")
     assert copilot.worth_analyzing("Сколько стоит?")
     assert copilot.worth_analyzing("Interested in 2 bed apartments")
+
+
+def test_reply_is_copyable_alone(env):
+    sent, _ = env
+    copilot.run_and_post("971500000010", "reply")
+    text, buttons = sent[-1]
+    assert f"<pre>{RES['reply']}</pre>" in text  # отдельный блок — копируется только он
+    copy = [b for r in buttons for b in r if "copy_text" in b]
+    assert copy and copy[0]["copy_text"]["text"] == RES["reply"]
+
+
+def test_long_card_keeps_reply_block(env):
+    d = {"id": 1, "key": "k", "phone": "1", "status": "draft", "reply": "Ответ " * 30,
+         "res": {**RES, "summary": "x" * 5000}}
+    t = copilot.card_text(d)
+    assert len(t) <= 4000 and t.endswith("</pre>") and "<pre>" in t
+    from fu import tg
+    assert tg.copy_button("я" * 300) == []  # длиннее лимита Telegram — только блок

@@ -52,3 +52,18 @@ def download(file_id: str, dest) -> None:
         with open(dest, "wb") as f:
             for chunk in r.iter_content(1 << 16):
                 f.write(chunk)
+
+
+COPY_LIMIT = 256  # лимит Telegram для кнопки copy_text
+
+
+def copy_block(text: str) -> str:
+    """Текст для клиента отдельным блоком: одно нажатие копирует только его (у блока есть «Копировать»)."""
+    return f"<pre>{esc(text)}</pre>"
+
+
+def copy_button(text: str) -> list[dict]:
+    """Кнопка «Скопировать текст» — если текст влезает в лимит Telegram."""
+    if text and len(text) <= COPY_LIMIT:
+        return [{"text": "📋 Скопировать текст", "copy_text": {"text": text}}]
+    return []

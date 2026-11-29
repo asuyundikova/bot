@@ -189,10 +189,14 @@ def card_text(d: dict, name: str = "") -> str:
         parts.append(f"{i}. <b>{e(o['project'])}</b> ({e(o['developer'])}, {e(o['area'])}) — {e(o['unit'])}, "
                      f"{e(o['price'])}; {e(o['payment_plan'])}; сдача {e(o['handover'])}\n   {e(o['why'])} "
                      f"<i>[{e(o['source'])}]</i>")
-    parts.append(f"\n✍️ <b>Ответ:</b>\n{e(d['reply'])}")
+    parts.append(f"\n✍️ <b>Ответ</b> (нажми на блок — скопируется только он):\n{tg.copy_block(d['reply'])}")
     status = {"sent": "\n\n✅ <b>Отправлено</b>", "queued": "\n\n⏳ Отправляется…", "cancelled": "\n\n✖️ Отменено",
               "failed": "\n\n❌ Не отправилось"}.get(d.get("status"), "")
-    return ("\n".join(parts) + status)[:4000]
+    text = "\n".join(parts) + status
+    if len(text) > 4000:  # режем середину (варианты), но не текст ответа — иначе сломается блок копирования
+        tail = parts[-1] + status
+        text = "\n".join(parts[:-1])[: 4000 - len(tail) - 5] + "…\n" + tail
+    return text
 
 
 def buttons(d: dict) -> list[list[dict]]:
@@ -202,7 +206,9 @@ def buttons(d: dict) -> list[list[dict]]:
     b = []
     url = phones.wa_link(d["phone"], d["reply"])
     if url:
-        b.append([{"text": "📲 Открыть в WhatsApp", "url": url}])
+        b.append([{"text": "📲 Открыть в WhatsApp", "url": url}] + tg.copy_button(d["reply"]))
+    elif tg.copy_button(d["reply"]):
+        b.append(tg.copy_button(d["reply"]))
     row = []
     if CFG.wa_send and d["phone"]:
         row.append({"text": "✅ Отправить", "callback_data": f"x:send:{cid}"})
