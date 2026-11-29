@@ -3,6 +3,9 @@
 set -uo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
+# Главная копия кода теперь на сервере (резервная копия в GitHub — deploy/backup.sh раз в сутки).
+# Тянуть код с GitHub — только если явно включено: FU_AUTODEPLOY=1 в .env.
+grep -q '^FU_AUTODEPLOY=1' .env 2>/dev/null || exit 0
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 notify() { .venv/bin/python - "$1" <<'PY' 2>/dev/null || true
 import sys

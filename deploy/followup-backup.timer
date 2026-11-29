@@ -1,0 +1,9 @@
+[Unit]
+Description=Follow-up: code backup to GitHub every night
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Asia/Dubai
+Persistent=true
+
+[Install]
+WantedBy=timers.target
