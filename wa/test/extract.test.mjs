@@ -34,3 +34,17 @@ test('record with pn, lid alt and lid lookup', async () => {
   assert.equal(await toRecord({ ...base, key: { id: 'D', remoteJid: '1@g.us' } }, 'live'), null)
   assert.equal(toSeconds(1764400000), 1764400000)
 })
+
+test('send limits', async () => {
+  const { canSend } = await import('../extract.mjs')
+  const cfg = { enabled: true, minGapSec: 25, dailyMax: 2 }
+  const rec = { ref: 'cp1', phone: '971501234567', text: 'Hi', approved_at: 1000 }
+  assert.equal(canSend({}, rec, 1010, { ...cfg, enabled: false }).ok, false)
+  assert.equal(canSend({}, rec, 1010, cfg).ok, true)
+  assert.equal(canSend({ sentRefs: ['cp1'] }, rec, 1010, cfg).skip, true)
+  assert.ok(canSend({ lastAt: 1000 }, rec, 1010, cfg).wait > 0)
+  assert.equal(canSend({}, rec, 1000 + 3600, cfg).ok, false) // одобрение устарело
+  const day = new Date(1010 * 1000).toISOString().slice(0, 10)
+  assert.equal(canSend({ day, count: 2 }, rec, 1010, cfg).ok, false)
+  assert.equal(canSend({}, { ...rec, phone: '12' }, 1010, cfg).ok, false)
+})

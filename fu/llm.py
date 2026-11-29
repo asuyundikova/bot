@@ -16,17 +16,26 @@ class LLMError(RuntimeError):
 
 
 def ask_json(prompt: str, schema: dict, system: str | None = None, model: str | None = None,
-             timeout: int | None = None, retries: int = 1) -> dict:
-    """Отдаёт prompt в `claude -p`, возвращает dict по схеме. Инструменты отключены."""
+             timeout: int | None = None, retries: int = 1, allowed_tools: list[str] | None = None,
+             disallowed_tools: list[str] | None = None, max_turns: int | None = None) -> dict:
+    """Отдаёт prompt в `claude -p`, возвращает dict по схеме.
+    По умолчанию инструментов нет. allowed_tools — только MCP-инструменты (например, поиск в Reelly и чтение CRM):
+    встроенные (файлы, терминал, веб) остаются выключенными всегда."""
     cmd = [
         CFG.claude_bin, "-p",
         "--output-format", "json",
         "--tools", "",
         "--no-session-persistence",
-        "--strict-mcp-config",
         "--model", model or CFG.claude_model,
         "--json-schema", json.dumps(schema, ensure_ascii=False),
     ]
+    if allowed_tools:
+        cmd += ["--allowedTools", *allowed_tools]
+        if disallowed_tools:
+            cmd += ["--disallowedTools", *disallowed_tools]
+        cmd += ["--max-turns", str(max_turns or 15)]
+    else:
+        cmd += ["--strict-mcp-config"]  # без MCP вообще
     if system:
         cmd += ["--append-system-prompt", system]
     last_err = None

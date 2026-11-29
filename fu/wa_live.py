@@ -142,6 +142,12 @@ def ingest(now: float | None = None) -> dict:
             stats["history_done"] = True
         elif t == "msg":
             msgs.append(ev)
+        elif t == "sent":
+            from . import copilot
+            try:
+                copilot.on_sent(ev.get("ref", ""), bool(ev.get("ok")), ev.get("error", ""))
+            except Exception as e:
+                log.warning("on_sent: %s", e)
     for ev in msgs:
         key = _chat_key(ev)
         p = wa_dir() / "chats" / f"{key}.jsonl"
@@ -179,8 +185,14 @@ def _cards_for(key: str, statuses: tuple[str, ...], days: int = 21) -> list[dict
 def _on_live(ev: dict, key: str, stats: dict) -> None:
     from . import queue
 
+    from . import copilot
+
     store = get_store()
     row = store.get(key) or next((r for r in store.all() if r.get("phone") == key), None)
+    if ev["fromMe"]:
+        copilot.cancel_if_answered(key)
+    elif key.isdigit() and not (row and row.get("status") == "excluded"):
+        copilot.schedule(key, ev["text"], ev.get("ts", 0))  # разбор после паузы, если Аида не ответит сама
     if ev["fromMe"]:
         # Аида отправила с телефона: если это текст карточки — отмечаем «Отправила» сами
         for card in _cards_for(row["key"] if row else key, ("pending",), days=10):

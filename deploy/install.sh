@@ -39,6 +39,8 @@ if [ "$WA_ENABLED" = "1" ]; then
   echo "WhatsApp-мост запущен — код привязки придёт в Telegram-бот"
 fi
 $SUDO systemctl restart followup-bot.service
-echo "✅ установлено. Проверка:"
-.venv/bin/python -m fu check || true
-systemctl list-timers 'followup-*' --no-pager || true
+if [ "${INSTALL_QUIET:-0}" != "1" ]; then
+  echo "✅ установлено. Проверка:"
+  .venv/bin/python -m fu check || true
+  systemctl list-timers 'followup-*' --no-pager || true
+fi

@@ -1,0 +1,80 @@
+"""Отчёт о состоянии сервера для ветки vps-status. Без персональных данных: только службы, счётчики, ошибки с маской."""
+from __future__ import annotations
+
+import re
+import subprocess
+from datetime import datetime
+
+from .config import CFG, ROOT
+
+UNITS = ["followup-bot.service", "followup-wa.service", "followup-news.timer", "followup-queue.timer",
+         "followup-crm-sync.timer", "followup-crm-watch.timer", "followup-crm-evening.timer",
+         "followup-autodeploy.timer", "followup-report.timer"]
+_MASK = [
+    (re.compile(r"\+?\d[\d\s\-()]{6,}\d"), "<num>"),
+    (re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), "<email>"),
+    (re.compile(r"«[^»]*»|\"[^\"]{20,}\""), "<text>"),
+]
+
+
+def mask(s: str) -> str:
+    for rx, rep in _MASK:
+        s = rx.sub(rep, s)
+    return s
+
+
+def _run(cmd: list[str]) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=30).stdout.strip()
+    except Exception as e:
+        return f"({e})"
+
+
+def _unit(u: str) -> str:
+    props = _run(["systemctl", "show", u, "-p", "ActiveState,SubState,Result,LastTriggerUSec,NextElapseUSecRealtime,"
+                  "UnitFileState"])
+    d = dict(line.split("=", 1) for line in props.splitlines() if "=" in line)
+    if u.endswith(".timer"):
+        return (f"| {u} | {d.get('UnitFileState', '?')} / {d.get('ActiveState', '?')} | последний: "
+                f"{d.get('LastTriggerUSec') or '—'} | следующий: {d.get('NextElapseUSecRealtime') or '—'} |")
+    return f"| {u} | {d.get('UnitFileState', '?')} / {d.get('ActiveState', '?')} ({d.get('SubState', '')}) | " \
+           f"result: {d.get('Result', '')} | |"
+
+
+def build() -> str:
+    lines = [f"# Состояние VPS — {datetime.now():%Y-%m-%d %H:%M} (время сервера)", ""]
+    sha = _run(["git", "-C", str(ROOT), "log", "-1", "--format=%h %s"])
+    lines += [f"Версия кода: `{mask(sha)}`", "",
+              "| служба | состояние | | |", "|---|---|---|---|"]
+    lines += [_unit(u) for u in UNITS]
+    lines += ["", "## Настройки (без значений секретов)"]
+    lines.append(f"- CRM: {'вкл' if CFG.crm_enabled else 'выкл'}, префикс `{CFG.crm_tool_prefix}`")
+    lines.append(f"- WhatsApp-мост: {'вкл' if CFG.wa_enabled else 'выкл'}, отправка: {'вкл' if CFG.wa_send else 'выкл'}")
+    lines.append(f"- Помощник: {CFG.copilot_mode}, модель {CFG.copilot_model}, Reelly: `{CFG.reelly_server or 'нет'}`")
+    lines.append(f"- Google-таблица: {'да' if CFG.contacts_sheet_id else 'нет (CSV)'}; Telegram owner: "
+                 f"{'задан' if CFG.tg_owner_id else 'НЕ задан'}")
+    try:
+        from collections import Counter
+
+        from . import db
+        from .store import get_store
+        rows = get_store().all()
+        st = Counter(r.get("status") or "new" for r in rows)
+        with db.conn() as c:
+            news_n = c.execute("SELECT count(*) FROM news WHERE relevant=1").fetchone()[0]
+            cards = Counter(r["status"] for r in c.execute("SELECT status FROM cards"))
+        lines += ["", "## Счётчики",
+                  f"- контактов: {len(rows)} ({', '.join(f'{k} {v}' for k, v in st.most_common())})",
+                  f"- новостей в базе: {news_n}",
+                  f"- карточек follow-up: {dict(cards)}"]
+        from . import wa_live
+        w = wa_live.status()
+        lines.append(f"- WhatsApp: {w['state']} {w['code'] or ''} с {w['since']}, чатов {w['chats']}, "
+                     f"история {'загружена' if w['history_done'] else 'нет'}")
+    except Exception as e:
+        lines.append(f"- счётчики недоступны: {mask(str(e))[:200]}")
+    errs = _run(["journalctl", "-u", "followup-*", "--since", "-2h", "-p", "warning", "-o", "cat", "-n", "40",
+                 "--no-pager"])
+    lines += ["", "## Предупреждения и ошибки за 2 часа (номера, почта и тексты скрыты)", "```",
+              mask(errs)[-6000:] or "нет", "```"]
+    return "\n".join(lines) + "\n"

@@ -25,6 +25,7 @@ def lead_card(lead: dict, title: str = "🆕 Новый лид") -> tuple[str, l
     if note:
         lines.append(f"Последняя заметка: {tg.esc(note[:200])}")
     buttons = [[{"text": "📲 WhatsApp", "url": phones.wa_link(phone)}]] if phone else []
+    buttons += [[{"text": "✍️ Первое сообщение", "callback_data": f"f:{full['lead_id']}"}]]
     buttons += queue.crm_buttons(full["lead_id"])
     return "\n".join(lines), buttons
 

@@ -69,3 +69,20 @@ export async function toRecord (msg, kind, resolvePn) {
     ts: toSeconds(msg.messageTimestamp), name: key.fromMe ? '' : (msg.pushName || ''), text
   }
 }
+
+/** Лимиты отправки: одно сообщение не чаще minGapSec, не больше dailyMax в сутки, только свежие одобрения. */
+export function canSend (state, rec, nowSec, cfg = {}) {
+  const minGap = cfg.minGapSec ?? 25
+  const dailyMax = cfg.dailyMax ?? 40
+  const maxAge = cfg.maxApprovalAgeSec ?? 1800
+  if (!cfg.enabled) return { ok: false, reason: 'отправка выключена (FU_WA_SEND=0)' }
+  if (!rec || !/^\d{8,15}$/.test(rec.phone || '') || !(rec.text || '').trim()) return { ok: false, reason: 'пустой номер или текст' }
+  if (state.sentRefs?.includes(rec.ref)) return { ok: false, reason: 'уже отправлено', skip: true }
+  if (nowSec - (rec.approved_at || 0) > maxAge) return { ok: false, reason: 'одобрение устарело (больше 30 мин)' }
+  const day = new Date(nowSec * 1000).toISOString().slice(0, 10)
+  const today = state.day === day ? state.count : 0
+  if (today >= dailyMax) return { ok: false, reason: `дневной лимит ${dailyMax}` }
+  const wait = (state.lastAt || 0) + minGap - nowSec
+  if (wait > 0) return { ok: false, wait }
+  return { ok: true, day, today }
+}

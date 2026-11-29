@@ -24,6 +24,7 @@ HELP = """<b>Follow-up</b>
 /sources — проверить, открываются ли каналы и сайты
 /crm — подтянуть лиды из CRM (обычно само перед очередью)
 /wa — состояние WhatsApp-моста · /wa_import — разобрать историю чатов · /wa_relink — привязать заново
+/ask телефон или имя — помощник: разбор запроса, варианты, готовый ответ
 /stats — сводка
 /find имя или телефон — карточка человека
 /note телефон текст — добавить заметку"""
@@ -181,6 +182,25 @@ def cmd_wa_relink(_args):
             "Привязку сбросила, но перезапустить мост не смогла: попроси агента на сервере `systemctl restart followup-wa`.")
 
 
+def cmd_ask(args):
+    """/ask телефон|имя [указание] — разобрать чат сейчас."""
+    from . import copilot
+    from .phones import normalize
+    if not args:
+        tg.send("/ask телефон или имя [что учесть] — разберу переписку и подготовлю ответ")
+        return
+    store = get_store()
+    key = normalize(args[0], CFG.default_country_code)
+    if not key:
+        hit = next((r for r in store.all() if args[0].lower() in (r.get("name") or "").lower() and r.get("phone")), None)
+        key = hit["phone"] if hit else ""
+    if not key:
+        tg.send("Не нашла такой контакт")
+        return
+    tg.send("🧠 Разбираю переписку и ищу варианты… (1–3 минуты)")
+    copilot.start_bg(key, "reply", " ".join(args[1:]))
+
+
 def cmd_stats(_args):
     rows = get_store().all()
     st = Counter(r.get("status") or "new" for r in rows)
@@ -233,7 +253,7 @@ def cmd_note(args):
 
 COMMANDS = {"/import": cmd_import, "/review": cmd_review, "/queue": cmd_queue, "/news": cmd_news,
             "/stats": cmd_stats, "/sources": cmd_sources, "/crm": cmd_crm,
-            "/wa": cmd_wa, "/wa_import": cmd_wa_import, "/wa_relink": cmd_wa_relink, "/find": cmd_find, "/note": cmd_note}
+            "/wa": cmd_wa, "/ask": cmd_ask, "/wa_import": cmd_wa_import, "/wa_relink": cmd_wa_relink, "/find": cmd_find, "/note": cmd_note}
 
 
 # ---------- обработка апдейтов ----------
@@ -273,7 +293,7 @@ def on_text(msg):
         tg.send("Команды — /help. Экспорт чата можно просто прислать файлом.")
         return
     kind, cid = waiting[0], waiting[1]
-    card = queue.get_card(cid) if kind != "crm_note" else {"key": ""}
+    card = queue.get_card(cid) if kind in ("edit", "regen", "reply_note") else {"key": ""}
     if not card:
         return
     row = get_store().get(card["key"]) if card.get("key") else None
@@ -290,6 +310,19 @@ def on_text(msg):
             queue.post_card(card, row)
             return None
         run_bg("Переписываю", job, lambda _r: None)
+    elif kind in ("cp_edit", "cp_more", "cp_alt"):
+        from . import copilot
+        d = copilot.get(waiting[2])
+        if not d:
+            return
+        if kind == "cp_edit":
+            d["reply"] = text
+            d["status"] = "draft"
+            copilot.save(d)
+            copilot.post(d)  # новая карточка с новой ссылкой и кнопкой отправки
+        else:
+            tg.send("🧠 Думаю…")
+            copilot.start_bg(d["key"], "more" if kind == "cp_more" else "reply", "" if text == "-" else text)
     elif kind == "crm_note":
         from . import crm
         lead_id = waiting[2]
@@ -345,6 +378,54 @@ def on_callback(cq):
             hit = next((r for r in store.all() if r.get("crm_id") == lead_id), None)
             if hit:
                 store.update(hit["key"], status=crm.TO_LOCAL_STATUS[status], crm_status=status)
+    elif kind == "x":
+        from . import copilot
+        d = copilot.get(int(ident))
+        if not d:
+            return
+        msg_id = cq["message"]["message_id"]
+        if action == "send":
+            tg.edit(msg_id, copilot.card_text(d) + f"\n\n❓ <b>Отправить этот текст на +{tg.esc(d['phone'])}?</b>",
+                    copilot.confirm_buttons(d["id"]))
+        elif action == "yes":
+            try:
+                copilot.queue_send(d)
+                copilot.refresh(d)
+            except Exception as e:
+                tg.send(f"❌ {tg.esc(str(e))}")
+        elif action == "no":
+            copilot.refresh(d)
+        elif action == "edit":
+            pending_input[chat_id] = ("cp_edit", 0, d["id"])
+            tg.send("Пришли свой текст целиком — сделаю новую карточку с кнопкой отправки.")
+        elif action == "alt":
+            d["reply"] = d["res"].get("reply_alt") or d["reply"]
+            copilot.save(d)
+            copilot.refresh(d)
+        elif action == "more":
+            pending_input[chat_id] = ("cp_more", 0, d["id"])
+            tg.send("Что учесть в новых вариантах? (бюджет выше, другой район, готовое жильё…) Или «-».")
+        elif action == "note":
+            from . import crm
+            row = get_store().get(d["key"]) or {}
+            note = d["res"].get("crm_note", "")
+            if row.get("crm_id") and note:
+                lead_id = row["crm_id"]
+                run_bg("Пишу разбор в CRM", lambda: crm.add_note(lead_id, note),
+                       lambda _r: tg.send("📝 Разбор записан в CRM"))
+    elif kind == "f":
+        from . import copilot, crm
+        lead_id = data[2:]
+
+        def first():
+            lead = crm.get_lead(lead_id)
+            from .phones import normalize
+            phone = normalize(lead.get("phone"), CFG.default_country_code)
+            if not phone:
+                raise RuntimeError("у лида нет телефона")
+            copilot.run_and_post(phone, "first", lead=lead)
+        tg.send("✍️ Готовлю первое сообщение…")
+        run_bg("Первое сообщение лиду", first, lambda _r: None)
     elif kind == "w" and action == "add":
         from . import wa_live
         row = wa_live.add_unknown(ident)
@@ -393,11 +474,12 @@ def handle(update):
 
 
 def wa_loop():
-    """Каждые 20 секунд забирает события WhatsApp-моста: авто-отметки, входящие, история."""
-    from . import wa_live
+    """Каждые 20 секунд забирает события WhatsApp-моста: авто-отметки, входящие, история, разборы помощника."""
+    from . import copilot, wa_live
     while True:
         try:
             wa_live.ingest()
+            copilot.tick()
         except Exception:
             log.error("wa ingest: %s", traceback.format_exc())
         time.sleep(20)
@@ -411,7 +493,7 @@ def main():
         {"command": c.strip("/"), "description": d} for c, d in [
             ("/review", "проверить список"), ("/queue", "собрать очередь"), ("/import", "разобрать чаты и лиды"),
             ("/news", "собрать новости"), ("/wa", "WhatsApp-мост"), ("/wa_import", "разобрать историю WhatsApp"),
-            ("/crm", "лиды из CRM"), ("/stats", "сводка"), ("/find", "найти человека"), ("/help", "помощь")]])
+            ("/crm", "лиды из CRM"), ("/ask", "помощник по чату"), ("/stats", "сводка"), ("/find", "найти человека"), ("/help", "помощь")]])
     offset = db.kv_get("tg_offset", 0)
     if CFG.wa_enabled:
         threading.Thread(target=wa_loop, daemon=True).start()

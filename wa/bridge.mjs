@@ -1,12 +1,13 @@
-// WhatsApp-мост ТОЛЬКО НА ЧТЕНИЕ: связанное устройство (как WhatsApp на компьютере).
-// Ничего не отправляет, не ставит «прочитано», не показывает «в сети», не трогает группы.
+// WhatsApp-мост: связанное устройство (как WhatsApp на компьютере). Читает личные чаты.
+// Отправляет ТОЛЬКО то, что Аида подтвердила двумя нажатиями в Telegram (data/wa/outbox.jsonl), с лимитами.
+// Не ставит «прочитано», не показывает «в сети», не трогает группы, не делает рассылок.
 // Пишет сообщения и историю в data/wa/events.jsonl — их забирает Python (fu/wa_live.py).
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys'
 import pino from 'pino'
-import { toRecord, pnDigits } from './extract.mjs'
+import { toRecord, pnDigits, canSend } from './extract.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 loadEnv(path.join(ROOT, '.env'))
@@ -14,6 +15,9 @@ const DATA = path.join(ROOT, 'data', 'wa')
 const AUTH = path.join(DATA, 'auth')
 const EVENTS = path.join(DATA, 'events.jsonl')
 const PHONE = (process.env.FU_WA_PHONE || '').replace(/\D/g, '')
+const OUTBOX = path.join(DATA, 'outbox.jsonl')
+const SEND_STATE = path.join(DATA, 'send-state.json')
+const SEND_CFG = { enabled: process.env.FU_WA_SEND === '1', minGapSec: 25, dailyMax: Number(process.env.FU_WA_SEND_DAILY || 40) }
 const logger = pino({ level: process.env.FU_WA_LOG || 'warn' })
 fs.mkdirSync(AUTH, { recursive: true })
 
@@ -44,6 +48,48 @@ async function tg (text) {
 
 let retry = 0
 let pairingRequested = false
+let currentSock = null
+let sending = false
+
+function readJSON (f, d) { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return d } }
+
+async function drainOutbox () {
+  if (sending || !currentSock || !fs.existsSync(OUTBOX)) return
+  sending = true
+  try {
+    const st = readJSON(SEND_STATE, { offset: 0, sentRefs: [], lastAt: 0, day: '', count: 0 })
+    const buf = fs.readFileSync(OUTBOX)
+    if (st.offset > buf.length) st.offset = 0
+    const rest = buf.subarray(st.offset).toString('utf8')
+    const nl = rest.indexOf('\n')
+    if (nl < 0) return
+    const line = rest.slice(0, nl)
+    let rec = null
+    try { rec = JSON.parse(line) } catch {}
+    const now = Math.floor(Date.now() / 1000)
+    const chk = canSend(st, rec, now, SEND_CFG)
+    if (chk.wait) return // ждём паузу между сообщениями
+    st.offset += Buffer.byteLength(line, 'utf8') + 1
+    if (!chk.ok) {
+      if (!chk.skip) emit({ t: 'sent', ref: rec?.ref || '', ok: false, error: chk.reason, ts: now })
+    } else {
+      const jid = `${rec.phone}@s.whatsapp.net`
+      try {
+        const [exists] = await currentSock.onWhatsApp(jid)
+        if (!exists?.exists) throw new Error('номера нет в WhatsApp')
+        const res = await currentSock.sendMessage(exists.jid || jid, { text: rec.text })
+        st.lastAt = now; st.day = chk.day; st.count = chk.today + 1
+        st.sentRefs = [...(st.sentRefs || []), rec.ref].slice(-500)
+        emit({ t: 'sent', ref: rec.ref, ok: true, id: res?.key?.id || '', ts: now })
+        emit({ t: 'msg', kind: 'live', id: res?.key?.id || `out-${rec.ref}`, jid, phone: rec.phone, fromMe: true, ts: now, name: '', text: rec.text, via: 'bridge' })
+      } catch (e) {
+        emit({ t: 'sent', ref: rec.ref, ok: false, error: e.message, ts: now })
+      }
+    }
+    fs.writeFileSync(SEND_STATE, JSON.stringify(st))
+  } finally { sending = false }
+}
+setInterval(() => { drainOutbox().catch(e => console.error('outbox', e.message)) }, 3000)
 
 async function start () {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH)
@@ -58,6 +104,7 @@ async function start () {
     getMessage: async () => undefined
   })
   sock.ev.on('creds.update', saveCreds)
+  currentSock = null
 
   const resolvePn = async (lid) => {
     try { return (await sock.signalRepository?.lidMapping?.getPNForLID(lid)) || '' } catch { return '' }
@@ -82,10 +129,12 @@ async function start () {
     }
     if (connection === 'open') {
       retry = 0
+      currentSock = sock
       emit({ t: 'status', state: 'open', ts: Math.floor(Date.now() / 1000) })
       await tg('✅ WhatsApp подключён (только чтение). Сообщения и история пойдут в систему follow-up.')
     }
     if (connection === 'close') {
+      currentSock = null
       const code = lastDisconnect?.error?.output?.statusCode
       emit({ t: 'status', state: 'close', code, ts: Math.floor(Date.now() / 1000) })
       if (code === DisconnectReason.loggedOut) {

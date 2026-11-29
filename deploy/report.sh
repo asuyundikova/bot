@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Раз в 15 минут: отчёт о состоянии (без персональных данных) в ветку vps-status — его читает Claude из облака.
+set -uo pipefail
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+STATUS_DIR="$DIR/../followup-status"
+URL="$(git -C "$DIR" remote get-url origin)"
+if [ ! -d "$STATUS_DIR/.git" ]; then
+  git init -q "$STATUS_DIR" && git -C "$STATUS_DIR" remote add origin "$URL"
+  git -C "$STATUS_DIR" checkout -q --orphan vps-status
+fi
+cd "$DIR" && .venv/bin/python -m fu status > "$STATUS_DIR/status.md" || exit 0
+cd "$STATUS_DIR"
+git add status.md
+git -c user.name="followup-vps" -c user.email="followup-vps@localhost" commit -q --amend -m "VPS status" 2>/dev/null \
+  || git -c user.name="followup-vps" -c user.email="followup-vps@localhost" commit -q -m "VPS status"
+git push -q -f origin vps-status 2>/dev/null || true

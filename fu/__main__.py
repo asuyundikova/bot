@@ -22,6 +22,7 @@ def main(argv=None):
     sub.add_parser("news", help="собрать новости с каналов")
     sub.add_parser("stats", help="сводка в Telegram")
     sub.add_parser("sources", help="проверить источники новостей (без LLM)")
+    sub.add_parser("status", help="отчёт о состоянии (без персональных данных)")
     sub.add_parser("crm-sync", help="лиды из CRM -> список контактов (план Б+В)")
     sub.add_parser("crm-watch", help="новые лиды CRM -> Telegram")
     sub.add_parser("crm-evening", help="вечернее напоминание по CRM")
@@ -69,6 +70,9 @@ def main(argv=None):
         from . import news
         for r in news.check_sources():
             print(("OK  " if r["ok"] else "ERR ") + f"{r['source']:<24} {r['kind']:<4} {r['items']:>3}  {r['newest']}")
+    elif a.cmd == "status":
+        from .status import build
+        print(build(), end="")
     elif a.cmd.startswith("crm"):
         from .config import CFG
         if not CFG.crm_enabled and a.cmd != "crm-check":

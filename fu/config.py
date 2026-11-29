@@ -55,6 +55,15 @@ class Config:
     wa_enabled: bool = os.environ.get("FU_WA_ENABLED", "0") == "1"
     wa_history_days: int = int(os.environ.get("FU_WA_HISTORY_DAYS", "365"))
 
+    # Помощник в реальном времени
+    copilot_mode: str = os.environ.get("FU_COPILOT_MODE", "auto")  # auto | manual | off
+    copilot_model: str = os.environ.get("FU_COPILOT_MODEL", "sonnet")
+    copilot_delay: int = int(os.environ.get("FU_COPILOT_DELAY", "75"))  # сек: ждём, пока клиент допишет
+    copilot_timeout: int = int(os.environ.get("FU_COPILOT_TIMEOUT", "420"))
+    reelly_server: str = os.environ.get("FU_REELLY_SERVER", "")  # имя MCP-сервера Reelly, напр. mcp__reelly
+    # Отправка через мост — только после двойного подтверждения в Telegram
+    wa_send: bool = os.environ.get("FU_WA_SEND", "0") == "1"
+
     # Правила follow-up (жёсткие, проверяются кодом)
     min_days_between: int = int(os.environ.get("FU_MIN_DAYS", "7"))
     batch_size: int = int(os.environ.get("FU_BATCH", "10"))
