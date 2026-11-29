@@ -110,7 +110,7 @@ def _audience_hint() -> str:
     return "; ".join(sorted(bits))[:1500]
 
 
-def tag_posts(posts: list[dict], chunk: int = 12) -> list[dict]:
+def tag_posts(posts: list[dict], chunk: int = 8) -> list[dict]:
     hint = _audience_hint()
     out = []
     for i in range(0, len(posts), chunk):
@@ -228,11 +228,35 @@ def check_sources() -> list[dict]:
     return res
 
 
+def _give_up(item_id: str, limit: int = 3) -> bool:
+    """Пост, который модель не разметила `limit` раз подряд, больше не держит очередь канала."""
+    key = f"tag_fail:{item_id}"
+    n = (db.kv_get(key, 0) or 0) + 1
+    db.kv_set(key, n)
+    return n >= limit
+
+
+def _save_channel_state(tg_max: dict[str, int], untagged: list[dict]) -> None:
+    """Канал считается прочитанным до последнего поста, кроме неразмеченных: с них начнём в следующий раз."""
+    first_untagged: dict[str, int] = {}
+    for p in untagged:
+        if "post_id" in p:
+            first_untagged[p["channel"]] = min(p["post_id"], first_untagged.get(p["channel"], p["post_id"]))
+    with db.conn() as c:
+        prev = {r["channel"]: r["last_post_id"] for r in c.execute("SELECT * FROM channel_state")}
+        for ch, mx in tg_max.items():
+            pos = min(mx, first_untagged[ch] - 1) if ch in first_untagged else mx
+            pos = max(pos, prev.get(ch, 0))
+            c.execute("INSERT INTO channel_state VALUES(?,?) ON CONFLICT(channel) DO UPDATE SET "
+                      "last_post_id=excluded.last_post_id", (ch, pos))
+
+
 def collect() -> dict:
     """Ежедневный сбор: новое с прошлого запуска -> метки -> база + markdown-файл дня."""
     CFG.ensure_dirs()
-    stats = {"fetched": 0, "relevant": 0, "errors": [], "by_source": {}}
+    stats = {"fetched": 0, "relevant": 0, "untagged": 0, "errors": [], "by_source": {}}
     fresh: list[dict] = []
+    tg_max: dict[str, int] = {}
     with db.conn() as c:
         state = {r["channel"]: r["last_post_id"] for r in c.execute("SELECT * FROM channel_state")}
     for src in load_sources():
@@ -240,10 +264,8 @@ def collect() -> dict:
         try:
             if src["kind"] == "tg":
                 posts = fetch_channel(name, state.get(name, 0))
-                if posts:
-                    with db.conn() as c:
-                        c.execute("INSERT INTO channel_state VALUES(?,?) ON CONFLICT(channel) DO UPDATE SET "
-                                  "last_post_id=excluded.last_post_id", (name, max(p["post_id"] for p in posts)))
+                if posts:  # позицию канала двигаем только после разметки (см. ниже)
+                    tg_max[name] = max(p["post_id"] for p in posts)
                 if src.get("general"):
                     posts = [p for p in posts if web.REAL_ESTATE_RE.search(p["text"])]
             else:
@@ -255,11 +277,16 @@ def collect() -> dict:
         fresh.extend(posts)
     stats["fetched"] = len(fresh)
     if not fresh:
+        _save_channel_state(tg_max, [])
         return stats
     day = datetime.now().strftime("%Y-%m-%d")
     with (CFG.news_dir / "raw" / f"{day}.jsonl").open("a", encoding="utf-8") as f:
         f.write("".join(json.dumps(p, ensure_ascii=False) + "\n" for p in fresh))
     tagged = tag_posts(fresh)
+    done = {t["id"] for t in tagged}
+    untagged = [p for p in fresh if p["id"] not in done and not _give_up(p["id"])]
+    stats["untagged"] = len(untagged)
+    _save_channel_state(tg_max, untagged)
     _mark_seen([t["id"] for t in tagged if ":" in t["id"]])  # неразмеченные — снова в следующий раз
     relevant = [t for t in tagged if t.get("relevant")]
     with db.conn() as c:

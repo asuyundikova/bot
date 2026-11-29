@@ -94,3 +94,46 @@ def test_collect_web_only_new(tmp_cfg, monkeypatch, tmp_path):
     assert r2["fetched"] == 0  # второй раз — ничего нового
     cands = news.candidates_for({"area": "Dubai Creek Harbour", "property_type": "1BR"})
     assert cands and cands[0]["url"].startswith("https://gulfnews.com/a/emaar")
+
+
+def test_tg_untagged_posts_are_retried(tmp_cfg, monkeypatch, tmp_path):
+    f = tmp_path / "sources.txt"
+    f.write_text("tg ee\n", "utf-8")
+    monkeypatch.setattr(type(tmp_cfg), "sources_path", property(lambda self: f))
+    monkeypatch.setattr(tmp_cfg, "news_channels", [])
+    import fu.news as n
+    posts = [{"id": f"ee/{i}", "post_id": i, "channel": "ee", "date": "2026-11-28",
+              "url": f"https://t.me/ee/{i}", "text": f"post {i}"} for i in (10, 11, 12)]
+    asked = []
+    monkeypatch.setattr(n, "fetch_channel", lambda ch, since, max_pages=5: [p for p in posts if p["post_id"] > since])
+    state = {"skip": {"ee/11"}}
+
+    def fake_tag(ps, chunk=8):
+        asked.append([p["post_id"] for p in ps])
+        return [{**p, "relevant": False, "summary": "", "kind": "other", "areas": [], "developers": [], "types": [],
+                 "budget_min_aed": 0, "budget_max_aed": 0} for p in ps if p["id"] not in state["skip"]]
+    monkeypatch.setattr(n, "tag_posts", fake_tag)
+    r = news.collect()
+    assert r["untagged"] == 1
+    news.collect()                      # 11 не разметился — начинаем снова с него
+    assert asked[1] == [11, 12]
+    state["skip"] = set()
+    news.collect()
+    assert asked[2] == [11, 12]
+    news.collect()
+    assert len(asked) == 3              # всё размечено — канал прочитан до конца
+
+
+def test_tg_gives_up_after_three_failures(tmp_cfg, monkeypatch, tmp_path):
+    f = tmp_path / "sources.txt"
+    f.write_text("tg ee\n", "utf-8")
+    monkeypatch.setattr(type(tmp_cfg), "sources_path", property(lambda self: f))
+    monkeypatch.setattr(tmp_cfg, "news_channels", [])
+    import fu.news as n
+    posts = [{"id": "ee/5", "post_id": 5, "channel": "ee", "date": "2026-11-28", "url": "u", "text": "t"}]
+    calls = []
+    monkeypatch.setattr(n, "fetch_channel", lambda ch, since, max_pages=5: [p for p in posts if p["post_id"] > since])
+    monkeypatch.setattr(n, "tag_posts", lambda ps, chunk=8: calls.append(1) or [])
+    for _ in range(5):
+        news.collect()
+    assert len(calls) == 3              # третья неудача — пост отпускаем, канал не застревает
