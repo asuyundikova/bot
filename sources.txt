@@ -6,6 +6,9 @@
 # general = общая лента: к разметке пропускается только то, что похоже на недвижимость.
 # Проверка всех источников без LLM:  .venv/bin/python -m fu sources   (или /sources в боте)
 # Строку можно закомментировать символом # — источник отключится.
+# Сайт закрыт от ботов (403/405)? Бери его через Google News RSS:
+#   https://news.google.com/rss/search?q=site:<домен>+real+estate+when:7d&hl=en-AE&gl=AE&ceid=AE:en
+# Источник, упавший 3 запуска подряд, отключается сам на 7 дней (бот предупредит один раз).
 
 # ---------- Telegram: рынок недвижимости ----------
 tg   reellydxb                 # Reelly News: запуски, будущие проекты, статусы, события
@@ -24,11 +27,11 @@ tg   uaegeneralnews   general  # «Новости из Арабских Эмир
 # ---------- Сайты: СМИ, разделы недвижимости ----------
 web  gulfnews_property      https://gulfnews.com/business/property
 web  khaleejtimes_realty    https://www.khaleejtimes.com/business/realty
-web  arabianbusiness_re     https://www.arabianbusiness.com/industries/real-estate
+web  arabianbusiness_re     https://news.google.com/rss/search?q=site:arabianbusiness.com+real+estate+when:7d&hl=en-AE&gl=AE&ceid=AE:en
 web  thenational_property   https://www.thenationalnews.com/business/property/
-web  gulfbusiness_re        https://gulfbusiness.com/section/industry/real-estate/
+web  gulfbusiness_re        https://news.google.com/rss/search?q=site:gulfbusiness.com+real+estate+when:7d&hl=en-AE&gl=AE&ceid=AE:en
 web  zawya_re               https://www.zawya.com/en/business/real-estate
-web  alarabiya_property     https://english.alarabiya.net/business/property/sitemap.xml
+web  alarabiya_property     https://news.google.com/rss/search?q=site:english.alarabiya.net+Dubai+property+when:7d&hl=en-AE&gl=AE&ceid=AE:en
 
 # ---------- Сайты: официальные ----------
 web  dld_news               https://dubailand.gov.ae/en/news-media/
@@ -37,4 +40,4 @@ web  dubai_media_office     https://www.mediaoffice.ae/en/news                ge
 # ---------- Сайты: порталы и отрасль ----------
 web  propertyfinder_blog    https://www.propertyfinder.ae/blog/
 web  mybayut                https://www.bayut.com/mybayut/
-web  constructionweek       https://www.constructionweekonline.com/projects-tenders   general
+web  constructionweek       https://news.google.com/rss/search?q=site:constructionweekonline.com+Dubai+residential+when:7d&hl=en-AE&gl=AE&ceid=AE:en   general

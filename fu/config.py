@@ -61,6 +61,10 @@ class Config:
     copilot_delay: int = int(os.environ.get("FU_COPILOT_DELAY", "75"))  # сек: ждём, пока клиент допишет
     copilot_timeout: int = int(os.environ.get("FU_COPILOT_TIMEOUT", "420"))
     reelly_server: str = os.environ.get("FU_REELLY_SERVER", "")  # имя MCP-сервера Reelly, напр. mcp__reelly
+    # Ассистент (голос/текст -> Claude Code с полными правами и подтверждениями)
+    assistant_model: str = os.environ.get("FU_ASSISTANT_MODEL", "sonnet")
+    assistant_timeout: int = int(os.environ.get("FU_ASSISTANT_TIMEOUT", "3600"))
+    stt_model: str = os.environ.get("FU_STT_MODEL", "small")  # faster-whisper: base / small / medium
     # Отправка через мост — только после двойного подтверждения в Telegram
     wa_send: bool = os.environ.get("FU_WA_SEND", "0") == "1"
 

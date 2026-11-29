@@ -137,3 +137,31 @@ def test_tg_gives_up_after_three_failures(tmp_cfg, monkeypatch, tmp_path):
     for _ in range(5):
         news.collect()
     assert len(calls) == 3              # третья неудача — пост отпускаем, канал не застревает
+
+
+def test_failing_source_quarantined(tmp_cfg, monkeypatch, tmp_path):
+    f = tmp_path / "sources.txt"
+    f.write_text("web bad https://example.com/x\n", "utf-8")
+    monkeypatch.setattr(type(tmp_cfg), "sources_path", property(lambda self: f))
+    monkeypatch.setattr(tmp_cfg, "news_channels", [])
+    calls = []
+
+    def boom(url):
+        calls.append(url)
+        raise RuntimeError("403 Forbidden")
+    monkeypatch.setattr(web, "fetch", boom)
+    r1, r2, r3, r4 = news.collect(), news.collect(), news.collect(), news.collect()
+    assert len(r1["errors"]) == 1 and r2["errors"] == []          # о повторе молчим
+    assert "отключён до" in r3["errors"][0]
+    assert len(calls) == 3 and r4["errors"] == []                 # 4-й запуск — источник пропущен
+
+
+def test_google_news_rss_item_skips_article_fetch(tmp_cfg, monkeypatch):
+    rss = b"""<?xml version="1.0"?><rss><channel><item><title>Emaar unveils tower - Arabian Business</title>
+<link>https://news.google.com/rss/articles/CBMi123</link><pubDate>Sat, 28 Nov 2026 10:00:00 GMT</pubDate>
+<description>&lt;a href="x"&gt;Emaar unveils tower&lt;/a&gt;</description></item></channel></rss>"""
+    monkeypatch.setattr(web, "fetch", lambda url: web.parse_xml(rss))
+    monkeypatch.setattr(web, "article_summary", lambda url: (_ for _ in ()).throw(AssertionError("не должен ходить")))
+    out = news.fetch_web_source({"name": "ab", "url": "https://news.google.com/rss/search?q=x", "general": False},
+                                max_age_days=100000)
+    assert out and out[0]["text"].startswith("Emaar unveils tower")

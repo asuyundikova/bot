@@ -13,4 +13,11 @@ cd "$STATUS_DIR"
 git add status.md
 git -c user.name="followup-vps" -c user.email="followup-vps@localhost" commit -q --amend -m "VPS status" 2>/dev/null \
   || git -c user.name="followup-vps" -c user.email="followup-vps@localhost" commit -q -m "VPS status"
-git push -q -f origin vps-status 2>/dev/null || true
+if ! git push -q -f origin vps-status 2>/tmp/fu-report.err; then
+  F="$DIR/data/.alert-report"; mkdir -p "$DIR/data"
+  if [ ! -f "$F" ] || [ $(( $(date +%s) - $(stat -c %Y "$F") )) -gt 21600 ]; then
+    touch "$F"
+    cd "$DIR" && .venv/bin/python -c "import sys; from fu import tg; tg.send(sys.argv[1])" \
+      "⚠️ Отчёт о состоянии не уходит в GitHub ($(tail -1 /tmp/fu-report.err | cut -c1-150)). Нужен доступ git на запись для фоновых служб." || true
+  fi
+fi

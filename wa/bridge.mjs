@@ -7,6 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys'
 import pino from 'pino'
+import QRCode from 'qrcode'
 import { toRecord, pnDigits, canSend } from './extract.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -16,6 +17,9 @@ const AUTH = path.join(DATA, 'auth')
 const EVENTS = path.join(DATA, 'events.jsonl')
 const PHONE = (process.env.FU_WA_PHONE || '').replace(/\D/g, '')
 const OUTBOX = path.join(DATA, 'outbox.jsonl')
+const PAIR_MODE = process.env.FU_WA_PAIR || 'code' // code | qr
+const MAX_PAIR = 3
+const BROWSER = (process.env.FU_WA_BROWSER || 'macOS:Desktop').split(':')
 const SEND_STATE = path.join(DATA, 'send-state.json')
 const SEND_CFG = { enabled: process.env.FU_WA_SEND === '1', minGapSec: 25, dailyMax: Number(process.env.FU_WA_SEND_DAILY || 40) }
 const logger = pino({ level: process.env.FU_WA_LOG || 'warn' })
@@ -46,8 +50,20 @@ async function tg (text) {
   } catch (e) { console.error('telegram', e.message) }
 }
 
+async function tgPhoto (png, caption) {
+  const token = process.env.FU_TG_TOKEN
+  const chat = process.env.FU_TG_OWNER_ID
+  if (!token || !chat || chat === '0') return console.log('[tg photo]', caption)
+  const form = new FormData()
+  form.append('chat_id', chat)
+  form.append('caption', caption)
+  form.append('photo', new Blob([png], { type: 'image/png' }), 'qr.png')
+  const r = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, { method: 'POST', body: form })
+  if (!r.ok) throw new Error('telegram ' + r.status)
+}
+
 let retry = 0
-let pairingRequested = false
+let pairAttempts = 0
 let currentSock = null
 let sending = false
 
@@ -96,7 +112,7 @@ async function start () {
   const sock = makeWASocket({
     auth: state,
     logger,
-    browser: Browsers.macOS('Desktop'), // как WhatsApp на Mac — так приходит полная история
+    browser: (Browsers[BROWSER[0]] || Browsers.macOS)(BROWSER[1] || 'Desktop'), // macOS:Desktop — так приходит полная история
     syncFullHistory: true,
     markOnlineOnConnect: false, // не «в сети» — уведомления на телефоне продолжают приходить
     emitOwnEvents: false,
@@ -110,41 +126,67 @@ async function start () {
     try { return (await sock.signalRepository?.lidMapping?.getPNForLID(lid)) || '' } catch { return '' }
   }
 
+  let pairingAsked = false // на каждый новый сокет — новый код (раньше после первого кода мост больше не спрашивал)
   sock.ev.on('connection.update', async (u) => {
     const { connection, lastDisconnect, qr } = u
-    if (qr && !state.creds.registered && !pairingRequested) {
-      if (!PHONE) {
+    if (qr && !state.creds.registered && !pairingAsked) {
+      pairingAsked = true
+      if (!PHONE && PAIR_MODE !== 'qr') {
         await tg('⚠️ WhatsApp-мост: впиши свой номер в .env как FU_WA_PHONE (цифрами, с кодом страны) и перезапусти мост.')
         process.exit(0)
       }
-      pairingRequested = true
-      try {
-        const code = await sock.requestPairingCode(PHONE)
-        await tg(`🔗 <b>Привязка WhatsApp</b>\nКод: <code>${code}</code>\n\nНа телефоне: WhatsApp Business → ⋮/Настройки → ` +
-          'Связанные устройства → Привязка устройства → «Привязать по номеру телефона» → введи код.\nКод действует пару минут.')
-      } catch (e) {
-        pairingRequested = false
-        await tg('❌ Не получилось запросить код привязки: ' + e.message)
+      let sentCode = false
+      if (PAIR_MODE !== 'qr') {
+        try {
+          await new Promise(r => setTimeout(r, 2000)) // сокет должен успеть установить соединение
+          const code = await sock.requestPairingCode(PHONE)
+          sentCode = true
+          await tg(`🔗 <b>Привязка WhatsApp</b> (попытка ${pairAttempts + 1} из ${MAX_PAIR})\nКод: <code>${code}</code>\n\n` +
+            'На телефоне: WhatsApp Business → Настройки → Связанные устройства → Привязка устройства → ' +
+            '«Привязать по номеру телефона» → введи код. Действует ~1 минуту.')
+        } catch (e) {
+          await tg('⚠️ Код привязки не получился (' + e.message + '), присылаю QR.')
+        }
+      }
+      if (!sentCode) {
+        try {
+          const png = await QRCode.toBuffer(qr, { width: 512, margin: 2 })
+          await tgPhoto(png, '🔗 Привязка WhatsApp: на телефоне WhatsApp Business → Связанные устройства → ' +
+            'Привязка устройства → отсканируй этот QR (с экрана компьютера). Действует ~1 минуту.')
+        } catch (e) { await tg('❌ Не получилось отправить QR: ' + e.message) }
       }
     }
     if (connection === 'open') {
       retry = 0
+      pairAttempts = 0
       currentSock = sock
       emit({ t: 'status', state: 'open', ts: Math.floor(Date.now() / 1000) })
-      await tg('✅ WhatsApp подключён (только чтение). Сообщения и история пойдут в систему follow-up.')
+      await tg('✅ WhatsApp подключён. Читаю личные чаты; отправляю только то, что ты подтвердишь в боте.')
     }
     if (connection === 'close') {
       currentSock = null
-      const code = lastDisconnect?.error?.output?.statusCode
-      emit({ t: 'status', state: 'close', code, ts: Math.floor(Date.now() / 1000) })
+      const err = lastDisconnect?.error
+      const code = err?.output?.statusCode
+      const why = (err?.message || '').slice(0, 160)
+      emit({ t: 'status', state: 'close', code, error: why, registered: !!state.creds.registered, ts: Math.floor(Date.now() / 1000) })
+      console.error(`connection closed: code=${code} registered=${!!state.creds.registered} ${why}`)
       if (code === DisconnectReason.loggedOut) {
         await tg('⚠️ WhatsApp отвязан (вышли из «Связанных устройств» или долго не было телефона). ' +
           'Чтобы привязать снова: /wa_relink в боте.')
         process.exit(0)
       }
+      if (!state.creds.registered && code !== DisconnectReason.restartRequired) {
+        pairAttempts++
+        if (pairAttempts >= MAX_PAIR) {
+          // не долбим серверы WhatsApp попытками — это само по себе повод для блокировки
+          await tg(`⏸ WhatsApp не привязан после ${MAX_PAIR} попыток (код ${code}${why ? ': ' + why : ''}). ` +
+            'Мост остановлен. Когда будешь с телефоном в руках — /wa_relink, код придёт сразу.')
+          process.exit(0)
+        }
+      }
       retry++
-      const wait = Math.min(300, 5 * 2 ** Math.min(retry, 6))
-      if (retry === 5) await tg(`⚠️ WhatsApp-мост не может переподключиться (код ${code}), пробую дальше раз в ${wait} с.`)
+      const wait = code === DisconnectReason.restartRequired ? 1 : Math.min(300, 5 * 2 ** Math.min(retry, 6))
+      if (retry === 5) await tg(`⚠️ WhatsApp-мост не может переподключиться (код ${code}${why ? ': ' + why : ''}), пробую дальше раз в ${wait} с.`)
       setTimeout(() => start().catch(fatal), wait * 1000)
     }
   })

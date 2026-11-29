@@ -15,6 +15,9 @@ from .store import get_store
 log = logging.getLogger("fu.bot")
 
 HELP = """<b>Follow-up</b>
+Можно без команд: просто напиши или скажи голосом, что нужно — «собери новости», «что по Ахмеду?»,
+«прогони все задачи», «подними новый сервис». Команды ниже — запасной вариант.
+
 Пришли сюда экспорт чатов WhatsApp (.zip или .txt, без медиа) — можно пачкой.
 
 /import — разобрать присланные чаты и подтянуть лиды из таблицы
@@ -274,6 +277,34 @@ def on_document(msg):
     tg.send(f"📥 {tg.esc(name)} — в очереди на разбор: {n}. Когда пришлёшь все — /import")
 
 
+def on_voice(msg):
+    """Голосовое -> расшифровка на сервере -> как обычный текст (в том числе ответ на «пришли свой текст»)."""
+    v = msg.get("voice") or msg.get("audio")
+    CFG.ensure_dirs()
+    path = CFG.data_dir / "voice" / f"{v['file_unique_id']}.ogg"
+    path.parent.mkdir(exist_ok=True)
+
+    def work():
+        from . import assistant
+        tg.download(v["file_id"], path)
+        text = assistant.transcribe(path)
+        path.unlink(missing_ok=True)
+        if not text:
+            raise RuntimeError("не разобрала слова, повтори, пожалуйста")
+        tg.send(f"🎙 <i>{tg.esc(text)}</i>")
+        on_text({**msg, "text": text})
+        return None
+    threading.Thread(target=lambda: _safe(work), daemon=True).start()
+
+
+def _safe(fn):
+    try:
+        fn()
+    except Exception as e:
+        log.exception("voice")
+        tg.send(f"❌ Голосовое: {tg.esc(str(e))[:300]}")
+
+
 def on_text(msg):
     text = (msg.get("text") or "").strip()
     chat_id = msg["chat"]["id"]
@@ -290,7 +321,8 @@ def on_text(msg):
         return
     waiting = pending_input.pop(chat_id, None)
     if not waiting:
-        tg.send("Команды — /help. Экспорт чата можно просто прислать файлом.")
+        from . import assistant
+        assistant.handle(text)  # без команд: обычная просьба -> ассистент на сервере
         return
     kind, cid = waiting[0], waiting[1]
     card = queue.get_card(cid) if kind in ("edit", "regen", "reply_note") else {"key": ""}
@@ -378,6 +410,17 @@ def on_callback(cq):
             hit = next((r for r in store.all() if r.get("crm_id") == lead_id), None)
             if hit:
                 store.update(hit["key"], status=crm.TO_LOCAL_STATUS[status], crm_status=status)
+    elif kind == "p":
+        from . import approve_mcp
+        res = approve_mcp.answer(int(ident), action)
+        tg.edit(cq["message"]["message_id"], cq["message"].get("text", "")[:3500] + f"\n\n{res}")
+    elif kind == "a":
+        from . import assistant
+        n = int(ident)
+        if action == "yes":
+            run_bg("Пишу в CRM", lambda: assistant.confirm(n), lambda r: tg.send(r))
+        else:
+            tg.send("Ок, не записываю")
     elif kind == "x":
         from . import copilot
         d = copilot.get(int(ident))
@@ -467,6 +510,8 @@ def handle(update):
         return  # чужих молча игнорируем
     if cq:
         on_callback(cq)
+    elif msg and (msg.get("voice") or msg.get("audio")):
+        on_voice(msg)
     elif msg and msg.get("document"):
         on_document(msg)
     elif msg and msg.get("text"):

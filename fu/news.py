@@ -189,7 +189,7 @@ def fetch_web_source(src: dict, first_run_limit: int = 15, max_age_days: int = 1
         if it["date"] and it["date"] < cutoff:
             skipped.append(it["id"])
             continue
-        if with_articles and len(it.get("summary", "")) < 80:
+        if with_articles and len(it.get("summary", "")) < 80 and "news.google.com" not in it["url"]:
             desc, d = web.article_summary(it["url"])
             it["summary"] = it.get("summary") or desc
             it["date"] = it["date"] or d
@@ -259,8 +259,12 @@ def collect() -> dict:
     tg_max: dict[str, int] = {}
     with db.conn() as c:
         state = {r["channel"]: r["last_post_id"] for r in c.execute("SELECT * FROM channel_state")}
+    today = datetime.now().strftime("%Y-%m-%d")
     for src in load_sources():
         name = src["name"]
+        off_until = db.kv_get(f"src_off:{name}", "")
+        if off_until and off_until > today:
+            continue  # временно отключён после повторных ошибок
         try:
             if src["kind"] == "tg":
                 posts = fetch_channel(name, state.get(name, 0))
@@ -271,8 +275,17 @@ def collect() -> dict:
             else:
                 posts = fetch_web_source(src)
         except Exception as e:
-            stats["errors"].append(f"{name}: {str(e)[:150]}")
+            fails = (db.kv_get(f"src_fail:{name}", 0) or 0) + 1
+            db.kv_set(f"src_fail:{name}", fails)
+            if fails >= 3:
+                until = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d")
+                db.kv_set(f"src_off:{name}", until)
+                db.kv_set(f"src_fail:{name}", 0)
+                stats["errors"].append(f"{name}: отключён до {until} после 3 ошибок подряд ({str(e)[:100]})")
+            elif fails == 1:
+                stats["errors"].append(f"{name}: {str(e)[:150]}")  # о повторах не напоминаем
             continue
+        db.kv_set(f"src_fail:{name}", 0)
         stats["by_source"][name] = len(posts)
         fresh.extend(posts)
     stats["fetched"] = len(fresh)

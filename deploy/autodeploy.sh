@@ -10,9 +10,24 @@ from fu import tg
 tg.send(sys.argv[1])
 PY
 }
-git fetch -q origin "$BRANCH" || exit 0
+# не чаще раза в 6 часов про одну и ту же поломку
+alert_once() { local f="$DIR/data/.alert-$1"; mkdir -p "$DIR/data"
+  if [ ! -f "$f" ] || [ $(( $(date +%s) - $(stat -c %Y "$f") )) -gt 21600 ]; then touch "$f"; notify "$2"; fi; }
+run_requests() {  # deploy/run-now.txt: «<id> <задачи...>» — выполняется один раз на каждый id
+  [ -f deploy/run-now.txt ] || return 0
+  local line id jobs done="$DIR/data/.run-now.done"
+  line="$(grep -v '^#' deploy/run-now.txt | grep -v '^[[:space:]]*$' | tail -1)"; [ -n "$line" ] || return 0
+  id="${line%% *}"; jobs="${line#* }"
+  grep -qx "$id" "$done" 2>/dev/null && return 0
+  echo "$id" >> "$done"
+  .venv/bin/python -m fu jobs $jobs --notify >/tmp/fu-run-now.log 2>&1 || true
+}
+if ! git fetch -q origin "$BRANCH" 2>/tmp/fu-fetch.err; then
+  alert_once fetch "⚠️ Автообновление: не могу скачать код с GitHub ($(tail -1 /tmp/fu-fetch.err | cut -c1-150)). Попроси агента на VPS настроить доступ git для фоновых служб."
+  exit 0
+fi
 LOCAL="$(git rev-parse HEAD)"; REMOTE="$(git rev-parse "origin/$BRANCH")"
-[ "$LOCAL" = "$REMOTE" ] && exit 0
+[ "$LOCAL" = "$REMOTE" ] && { run_requests; exit 0; }
 if ! git merge --ff-only -q "origin/$BRANCH" 2>/tmp/fu-deploy.err; then
   notify "⚠️ Автообновление не прошло: на сервере есть свои изменения кода. Попроси агента на VPS закоммитить и запушить их (git status), дальше обновится само."
   exit 1
@@ -23,6 +38,7 @@ RC=$?
 SUBJ="$(git log -1 --format=%s)"
 if [ $RC -eq 0 ]; then
   notify "🔄 Обновлено до $(git rev-parse --short HEAD): $SUBJ"
+  run_requests
 else
   notify "❌ Обновление $(git rev-parse --short HEAD) установилось с ошибкой — смотри /tmp/fu-deploy.log. Откатиться: git reset --hard $LOCAL"
 fi
