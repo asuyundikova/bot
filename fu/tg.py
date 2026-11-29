@@ -58,8 +58,8 @@ COPY_LIMIT = 256  # лимит Telegram для кнопки copy_text
 
 
 def copy_block(text: str) -> str:
-    """Текст для клиента отдельным блоком: одно нажатие копирует только его (у блока есть «Копировать»)."""
-    return f"<pre>{esc(text)}</pre>"
+    """Текст для клиента как ключ в BotFather (<code>): одно нажатие по нему копирует только его."""
+    return f"<code>{esc(text)}</code>"
 
 
 def copy_button(text: str) -> list[dict]:

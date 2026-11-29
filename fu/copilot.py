@@ -189,11 +189,11 @@ def card_text(d: dict, name: str = "") -> str:
         parts.append(f"{i}. <b>{e(o['project'])}</b> ({e(o['developer'])}, {e(o['area'])}) — {e(o['unit'])}, "
                      f"{e(o['price'])}; {e(o['payment_plan'])}; сдача {e(o['handover'])}\n   {e(o['why'])} "
                      f"<i>[{e(o['source'])}]</i>")
-    parts.append(f"\n✍️ <b>Ответ</b> (нажми на блок — скопируется только он):\n{tg.copy_block(d['reply'])}")
+    parts.append(f"\n✍️ <b>Ответ</b> (нажми на текст — скопируется только он):\n{tg.copy_block(d['reply'])}")
     status = {"sent": "\n\n✅ <b>Отправлено</b>", "queued": "\n\n⏳ Отправляется…", "cancelled": "\n\n✖️ Отменено",
               "failed": "\n\n❌ Не отправилось"}.get(d.get("status"), "")
     text = "\n".join(parts) + status
-    if len(text) > 4000:  # режем середину (варианты), но не текст ответа — иначе сломается блок копирования
+    if len(text) > 4000:  # режем середину (варианты), но не текст ответа — иначе сломается выделение для копирования
         tail = parts[-1] + status
         text = "\n".join(parts[:-1])[: 4000 - len(tail) - 5] + "…\n" + tail
     return text

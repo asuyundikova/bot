@@ -98,7 +98,7 @@ def card_text(card: dict, row: dict | None = None) -> str:
     status = {"pending": "", "sent": "\n\n✅ <b>Отправлено</b>", "replied": "\n\n💬 <b>Ответил</b>",
               "stop": "\n\n⛔ <b>Больше не писать</b>", "skipped": "\n\n⏭ Пропущено",
               "expired": "\n\n⌛ Истекло"}.get(card.get("status", "pending"), "")
-    return (f"{head}\n<i>{chr(10).join(ctx)}</i>\n\n✍️ Текст (нажми на блок — скопируется только он):\n"
+    return (f"{head}\n<i>{chr(10).join(ctx)}</i>\n\n✍️ Текст (нажми на текст — скопируется только он):\n"
             f"{tg.copy_block(card['text'])}{status}")
 
 
