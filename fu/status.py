@@ -77,4 +77,11 @@ def build() -> str:
                  "--no-pager"])
     lines += ["", "## Предупреждения и ошибки за 2 часа (номера, почта и тексты скрыты)", "```",
               mask(errs)[-6000:] or "нет", "```"]
+    # у упавших служб — хвост журнала (traceback пишется с обычным приоритетом и выше не попадает)
+    for u in UNITS:
+        svc = u.replace(".timer", ".service")
+        res = _run(["systemctl", "show", svc, "-p", "Result", "--value"])
+        if res and res not in ("success", ""):
+            tail = _run(["journalctl", "-u", svc, "-n", "25", "-o", "cat", "--no-pager"])
+            lines += ["", f"### {svc}: {res}", "```", mask(tail)[-3000:], "```"]
     return "\n".join(lines) + "\n"
