@@ -13,6 +13,7 @@
 - Отдельный Telegram-бот follow-up (`followup-bot.service`): карточки с кнопкой «Открыть в WhatsApp» и отметками.
 - Таймеры: `followup-news.timer` (каждый день 07:10 Dubai), `followup-queue.timer` (понедельник 09:40 Dubai).
 - LLM-вызовы идут через `claude -p` (подписка), см. `fu/llm.py`.
+- WhatsApp-мост `wa/bridge.mjs` (`followup-wa.service`, Node, Baileys) — ТОЛЬКО ЧТЕНИЕ, пишет `data/wa/events.jsonl`; бот разбирает его (`fu/wa_live.py`). Никогда не добавлять в мост отправку сообщений, отметки «прочитано» или присутствие.
 - Westcore CRM — через MCP-коннектор Claude Code (`fu/crm.py`, `fu/crm_jobs.py`). Таймеры: `followup-crm-watch` (новые лиды каждые 20 мин), `followup-crm-evening` (19:30), `followup-crm-sync` (07:30).
 
 ## Команды
@@ -26,6 +27,7 @@
 .venv/bin/python -m fu crm-sync       # лиды CRM -> список (план Б+В)
 .venv/bin/python -m fu sources        # проверить источники (без LLM); нерабочие — закомментировать в sources.txt
 journalctl -u followup-bot -n 100     # журнал бота
+journalctl -u followup-wa -n 100      # журнал WhatsApp-моста
 systemctl list-timers 'followup-*'
 ```
 

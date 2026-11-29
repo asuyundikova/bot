@@ -17,6 +17,16 @@ mkdir -p data secrets && chmod 700 secrets
 [ -f .env ] || { cp .env.example .env; chmod 600 .env; echo "⚠️  создан .env — заполни его и запусти скрипт ещё раз"; exit 0; }
 
 SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo"
+
+# WhatsApp-мост (Node 20+), только если включён в .env
+WA_ENABLED="$(grep -E '^FU_WA_ENABLED=' .env | cut -d= -f2 || true)"
+if [ "$WA_ENABLED" = "1" ]; then
+  if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 20 ]; then
+    echo "ставлю Node.js 22"; curl -fsSL https://deb.nodesource.com/setup_22.x | $SUDO bash - && $SUDO apt-get install -y nodejs
+  fi
+  (cd wa && npm ci --omit=dev --silent)
+  PATH_VALUE="$(dirname "$(command -v node)"):$PATH_VALUE"
+fi
 for f in deploy/*.service deploy/*.timer; do
   sed -e "s#__DIR__#$DIR#g" -e "s#__USER__#$RUN_USER#g" -e "s#__HOME__#$RUN_HOME#g" -e "s#__PATH__#$PATH_VALUE#g" \
     "$f" | $SUDO tee "/etc/systemd/system/$(basename "$f")" >/dev/null
@@ -24,6 +34,10 @@ done
 $SUDO systemctl daemon-reload
 TIMERS=$(cd deploy && ls followup-*.timer)
 $SUDO systemctl enable --now followup-bot.service $TIMERS
+if [ "$WA_ENABLED" = "1" ]; then
+  $SUDO systemctl enable followup-wa.service && $SUDO systemctl restart followup-wa.service
+  echo "WhatsApp-мост запущен — код привязки придёт в Telegram-бот"
+fi
 $SUDO systemctl restart followup-bot.service
 echo "✅ установлено. Проверка:"
 .venv/bin/python -m fu check || true

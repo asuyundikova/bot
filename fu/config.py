@@ -51,6 +51,10 @@ class Config:
     crm_model: str = os.environ.get("FU_CRM_MODEL", "haiku")  # только вызывает инструмент — хватает быстрой модели
     crm_new_lead_days: int = int(os.environ.get("FU_CRM_NEW_LEAD_DAYS", "60"))
 
+    # WhatsApp-мост (только чтение): wa/bridge.mjs
+    wa_enabled: bool = os.environ.get("FU_WA_ENABLED", "0") == "1"
+    wa_history_days: int = int(os.environ.get("FU_WA_HISTORY_DAYS", "365"))
+
     # Правила follow-up (жёсткие, проверяются кодом)
     min_days_between: int = int(os.environ.get("FU_MIN_DAYS", "7"))
     batch_size: int = int(os.environ.get("FU_BATCH", "10"))

@@ -23,6 +23,7 @@ HELP = """<b>Follow-up</b>
 /news — собрать новости сейчас (обычно сами каждое утро)
 /sources — проверить, открываются ли каналы и сайты
 /crm — подтянуть лиды из CRM (обычно само перед очередью)
+/wa — состояние WhatsApp-моста · /wa_import — разобрать историю чатов · /wa_relink — привязать заново
 /stats — сводка
 /find имя или телефон — карточка человека
 /note телефон текст — добавить заметку"""
@@ -149,6 +150,37 @@ def cmd_crm(_args):
                              f"новых в списке {r['added']}, обновлено {r['updated']}"))
 
 
+def cmd_wa(_args):
+    from . import wa_live
+    st = wa_live.status()
+    icon = "✅" if st["state"] == "open" else "⚠️"
+    tg.send(f"{icon} WhatsApp-мост: {tg.esc(str(st['state']))} {tg.esc(str(st['code'] or ''))} с {tg.esc(st['since'])}\n"
+            f"Чатов получено: {st['chats']} · история {'загружена' if st['history_done'] else 'ещё идёт / не начиналась'}\n"
+            "Мост только читает: в WhatsApp ничего не отправляет.")
+
+
+def cmd_wa_import(args):
+    from . import wa_live
+    limit = int(args[0]) if args and args[0].isdigit() else None
+    run_bg("Разбираю историю WhatsApp (≈ минута на 5 чатов)",
+           lambda: wa_live.import_history(days=CFG.wa_history_days, limit=limit),
+           lambda r: tg.send(f"✅ История: чатов {r['chats']}, новых в списке {r['added']}, обновлено {r['updated']}, "
+                             f"ошибок {r['errors']}.\nДальше — /review"))
+
+
+def cmd_wa_relink(_args):
+    import shutil
+    import subprocess
+    from . import wa_live
+    auth = wa_live.wa_dir() / "auth"
+    shutil.rmtree(auth, ignore_errors=True)
+    r = subprocess.run(["systemctl", "restart", "followup-wa"], capture_output=True, text=True)
+    if r.returncode != 0:
+        r = subprocess.run(["sudo", "-n", "systemctl", "restart", "followup-wa"], capture_output=True, text=True)
+    tg.send("🔗 Привязка сброшена, мост перезапущен — сейчас придёт код." if r.returncode == 0 else
+            "Привязку сбросила, но перезапустить мост не смогла: попроси агента на сервере `systemctl restart followup-wa`.")
+
+
 def cmd_stats(_args):
     rows = get_store().all()
     st = Counter(r.get("status") or "new" for r in rows)
@@ -200,7 +232,8 @@ def cmd_note(args):
 
 
 COMMANDS = {"/import": cmd_import, "/review": cmd_review, "/queue": cmd_queue, "/news": cmd_news,
-            "/stats": cmd_stats, "/sources": cmd_sources, "/crm": cmd_crm, "/find": cmd_find, "/note": cmd_note}
+            "/stats": cmd_stats, "/sources": cmd_sources, "/crm": cmd_crm,
+            "/wa": cmd_wa, "/wa_import": cmd_wa_import, "/wa_relink": cmd_wa_relink, "/find": cmd_find, "/note": cmd_note}
 
 
 # ---------- обработка апдейтов ----------
@@ -312,6 +345,11 @@ def on_callback(cq):
             hit = next((r for r in store.all() if r.get("crm_id") == lead_id), None)
             if hit:
                 store.update(hit["key"], status=crm.TO_LOCAL_STATUS[status], crm_status=status)
+    elif kind == "w" and action == "add":
+        from . import wa_live
+        row = wa_live.add_unknown(ident)
+        tg.send(f"➕ Добавила в список: {tg.esc(row.get('name') or ident)}. Профиль заполнится при /wa_import, "
+                "проверить — /review.")
     elif kind == "r":
         i = int(ident)
         if i >= len(review_list):
@@ -354,6 +392,17 @@ def handle(update):
         on_text(msg)
 
 
+def wa_loop():
+    """Каждые 20 секунд забирает события WhatsApp-моста: авто-отметки, входящие, история."""
+    from . import wa_live
+    while True:
+        try:
+            wa_live.ingest()
+        except Exception:
+            log.error("wa ingest: %s", traceback.format_exc())
+        time.sleep(20)
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if not CFG.tg_token:
@@ -361,8 +410,11 @@ def main():
     tg.api("setMyCommands", commands=[
         {"command": c.strip("/"), "description": d} for c, d in [
             ("/review", "проверить список"), ("/queue", "собрать очередь"), ("/import", "разобрать чаты и лиды"),
-            ("/news", "собрать новости"), ("/stats", "сводка"), ("/find", "найти человека"), ("/help", "помощь")]])
+            ("/news", "собрать новости"), ("/wa", "WhatsApp-мост"), ("/wa_import", "разобрать историю WhatsApp"),
+            ("/crm", "лиды из CRM"), ("/stats", "сводка"), ("/find", "найти человека"), ("/help", "помощь")]])
     offset = db.kv_get("tg_offset", 0)
+    if CFG.wa_enabled:
+        threading.Thread(target=wa_loop, daemon=True).start()
     log.info("bot started")
     while True:
         try:
