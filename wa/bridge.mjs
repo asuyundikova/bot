@@ -123,7 +123,7 @@ async function start () {
   if (!waVersion) {
     // актуальная версия WhatsApp Web: со старой (зашитой в библиотеку) сервер закрывает соединение
     try {
-      const v = await fetchLatestWaWebVersion()
+      const v = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(10000) })
       if (v?.version) waVersion = v.version
     } catch {}
     console.error('WA web version', waVersion ? waVersion.join('.') : 'bundled')
