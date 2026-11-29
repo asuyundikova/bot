@@ -21,6 +21,7 @@ HELP = """<b>Follow-up</b>
 /review — проверить список: ⭐ перспективный / ✅ оставить / 🗑 убрать
 /queue — собрать очередь сейчас (обычно сама по понедельникам)
 /news — собрать новости сейчас (обычно сами каждое утро)
+/sources — проверить, открываются ли каналы и сайты
 /stats — сводка
 /find имя или телефон — карточка человека
 /note телефон текст — добавить заметку"""
@@ -121,12 +122,20 @@ def cmd_queue(args):
 
 
 def cmd_news(_args):
-    if not CFG.news_channels:
-        tg.send("Каналы не заданы: впиши FU_NEWS_CHANNELS в .env (через запятую, без @).")
+    if not news.load_sources():
+        tg.send("Источники не заданы: sources.txt или FU_NEWS_CHANNELS в .env.")
         return
     run_bg("Собираю новости", news.collect,
            lambda r: tg.send(f"📰 Новых постов {r['fetched']}, полезных {r['relevant']}"
                              + (f"\n⚠️ {tg.esc('; '.join(r['errors']))}" if r["errors"] else "")))
+
+
+def cmd_sources(_args):
+    def done(res):
+        lines = [("✅" if r["ok"] else "❌") + f" {tg.esc(r['source'])} ({r['kind']}, {r['items']}): {tg.esc(r['newest'])}"
+                 for r in res]
+        tg.send("Источники новостей:\n" + "\n".join(lines)[:3800])
+    run_bg("Проверяю источники", news.check_sources, done)
 
 
 def cmd_stats(_args):
@@ -180,7 +189,7 @@ def cmd_note(args):
 
 
 COMMANDS = {"/import": cmd_import, "/review": cmd_review, "/queue": cmd_queue, "/news": cmd_news,
-            "/stats": cmd_stats, "/find": cmd_find, "/note": cmd_note}
+            "/stats": cmd_stats, "/sources": cmd_sources, "/find": cmd_find, "/note": cmd_note}
 
 
 # ---------- обработка апдейтов ----------

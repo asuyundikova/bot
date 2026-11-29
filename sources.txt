@@ -1,0 +1,40 @@
+# Источники новостей для базы поводов.
+# Формат:  tg   <канал без @>            [general]
+#          web  <имя>  <адрес>           [general]
+# web-адрес может быть RSS/Atom, sitemap или обычной страницей раздела — формат определяется сам
+# (если на странице есть RSS, берётся он; если нет — ссылки на статьи).
+# general = общая лента: к разметке пропускается только то, что похоже на недвижимость.
+# Проверка всех источников без LLM:  .venv/bin/python -m fu sources   (или /sources в боте)
+# Строку можно закомментировать символом # — источник отключится.
+
+# ---------- Telegram: рынок недвижимости ----------
+tg   reellydxb                 # Reelly News: запуски, будущие проекты, статусы, события
+tg   axcapital_uae             # AX Capital: новости застройщиков, данные DLD, аналитика
+tg   DXB_interact              # DXB Interact: сводки рынка и сделок
+tg   EmiratesEstate            # Emirates.Estate: агрегатор проектов, цены, планы оплаты (RU/EN)
+tg   fam_properties            # fäm Properties: анонсы проектов
+
+# ---------- Telegram: официальные и общие новости ОАЭ ----------
+tg   wamnews_en       general  # WAM — официальное агентство ОАЭ (EN)
+tg   rustradeuae      general  # Торгпредство России в ОАЭ: экономика, бизнес
+tg   dubai_media      general  # «Дубач Новости»: новости ОАЭ на русском
+tg   uaegeneralnews   general  # «Новости из Арабских Эмиратов»
+# tg dubai_petrovich  general  # «Дубай Петрович»: лайфстайл, поводов мало
+
+# ---------- Сайты: СМИ, разделы недвижимости ----------
+web  gulfnews_property      https://gulfnews.com/business/property
+web  khaleejtimes_realty    https://www.khaleejtimes.com/business/realty
+web  arabianbusiness_re     https://www.arabianbusiness.com/industries/real-estate
+web  thenational_property   https://www.thenationalnews.com/business/property/
+web  gulfbusiness_re        https://gulfbusiness.com/section/industry/real-estate/
+web  zawya_re               https://www.zawya.com/en/business/real-estate
+web  alarabiya_property     https://english.alarabiya.net/business/property/sitemap.xml
+
+# ---------- Сайты: официальные ----------
+web  dld_news               https://dubailand.gov.ae/en/news-media/
+web  dubai_media_office     https://www.mediaoffice.ae/en/news                general
+
+# ---------- Сайты: порталы и отрасль ----------
+web  propertyfinder_blog    https://www.propertyfinder.ae/blog/
+web  mybayut                https://www.bayut.com/mybayut/
+web  constructionweek       https://www.constructionweekonline.com/projects-tenders   general

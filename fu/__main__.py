@@ -21,6 +21,7 @@ def main(argv=None):
     q.add_argument("--dry", action="store_true", help="только показать, кого выберет, без LLM и Telegram")
     sub.add_parser("news", help="собрать новости с каналов")
     sub.add_parser("stats", help="сводка в Telegram")
+    sub.add_parser("sources", help="проверить источники новостей (без LLM)")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -60,6 +61,10 @@ def main(argv=None):
         print(json.dumps(res, ensure_ascii=False, indent=2))
         if res["errors"]:
             tg.send("⚠️ Новости: " + tg.esc("; ".join(res["errors"]))[:1500])
+    elif a.cmd == "sources":
+        from . import news
+        for r in news.check_sources():
+            print(("OK  " if r["ok"] else "ERR ") + f"{r['source']:<24} {r['kind']:<4} {r['items']:>3}  {r['newest']}")
     elif a.cmd == "stats":
         from .bot import cmd_stats
         cmd_stats([])
@@ -124,7 +129,8 @@ def check() -> int:
         say(bool(r.get("ok")), f"Claude Code отвечает (модель {CFG.claude_model})")
     except Exception as e:
         say(False, f"Claude Code: {e}")
-    print("Каналы новостей:", ", ".join(CFG.news_channels) or "не заданы")
+    from .news import load_sources
+    print("Источники новостей:", len(load_sources()), "(проверка: python -m fu sources)")
     return 0 if ok else 1
 
 

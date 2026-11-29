@@ -1,4 +1,4 @@
-"""База новостей: сбор с публичных Telegram-каналов (t.me/s/...), метки через LLM, подбор под человека."""
+"""База новостей: Telegram-каналы (t.me/s/...) и сайты (RSS / sitemap / страницы), метки через LLM, подбор под человека."""
 from __future__ import annotations
 
 import json
@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 import requests
 from bs4 import BeautifulSoup
 
-from . import db, llm
+from . import db, llm, web
 from .config import CFG
 from .store import get_store
 
@@ -130,25 +130,118 @@ def tag_posts(posts: list[dict], chunk: int = 12) -> list[dict]:
     return out
 
 
+def load_sources() -> list[dict]:
+    """sources.txt (tg / web) + каналы из FU_NEWS_CHANNELS. Строка: тип имя [адрес] [general]."""
+    out, names = [], set()
+    path = CFG.sources_path
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            parts = line.split()
+            kind, name = parts[0].lower(), parts[1].lstrip("@")
+            if kind == "tg":
+                out.append({"kind": "tg", "name": name, "general": "general" in parts[2:]})
+            elif kind == "web" and len(parts) >= 3:
+                out.append({"kind": "web", "name": name, "url": parts[2], "general": "general" in parts[3:]})
+            names.add(name)
+    for ch in CFG.news_channels:
+        if ch.lstrip("@") not in names:
+            out.append({"kind": "tg", "name": ch.lstrip("@"), "general": False})
+    return out
+
+
+def _seen(ids: list[str]) -> set[str]:
+    if not ids:
+        return set()
+    with db.conn() as c:
+        q = ",".join("?" * len(ids))
+        rows = c.execute(f"SELECT id FROM seen WHERE id IN ({q})", ids).fetchall()
+    return {r["id"] for r in rows}
+
+
+def fetch_web_source(src: dict, first_run_limit: int = 15, max_age_days: int = 14,
+                     with_articles: bool = True) -> list[dict]:
+    """Новые статьи сайта (не виденные раньше), в формате постов для разметки."""
+    items = web.fetch(src["url"])
+    for it in items:
+        it["id"] = web.item_id(src["name"], it["url"])
+    already = _seen([it["id"] for it in items])
+    fresh = [it for it in items if it["id"] not in already]
+    if not already:
+        fresh = fresh[:first_run_limit]  # первый запуск — только свежая верхушка
+    fresh = fresh[:40]
+    cutoff = (datetime.now() - timedelta(days=max_age_days)).strftime("%Y-%m-%d")
+    out, skipped = [], []
+    for it in fresh:
+        if it["date"] and it["date"] < cutoff:
+            skipped.append(it["id"])
+            continue
+        if with_articles and len(it.get("summary", "")) < 80:
+            desc, d = web.article_summary(it["url"])
+            it["summary"] = it.get("summary") or desc
+            it["date"] = it["date"] or d
+        if not web.keep(it, src.get("general", False)):
+            skipped.append(it["id"])
+            continue
+        out.append({"id": it["id"], "channel": src["name"], "date": it["date"] or web.today(),
+                    "url": it["url"], "text": f"{it['title']}\n{it.get('summary', '')}".strip()})
+    _mark_seen(skipped)  # остальные помечаются после успешной разметки
+    return out
+
+
+def _mark_seen(ids: list[str]) -> None:
+    if not ids:
+        return
+    with db.conn() as c:
+        c.executemany("INSERT OR IGNORE INTO seen(id) VALUES(?)", [(i,) for i in ids])
+
+
+def check_sources() -> list[dict]:
+    """Проверка источников без LLM и без записи состояния: сколько видно и что сверху."""
+    res = []
+    for src in load_sources():
+        try:
+            if src["kind"] == "tg":
+                posts = fetch_channel(src["name"], 0, max_pages=1)
+                top = posts[-1] if posts else None
+                res.append({"source": src["name"], "kind": "tg", "ok": bool(posts), "items": len(posts),
+                            "newest": (top["date"] + " " + top["text"][:80]) if top else ""})
+            else:
+                items = web.fetch(src["url"])
+                res.append({"source": src["name"], "kind": "web", "ok": bool(items), "items": len(items),
+                            "newest": ((items[0]["date"] or "") + " " + items[0]["title"][:80]) if items else ""})
+        except Exception as e:
+            res.append({"source": src["name"], "kind": src["kind"], "ok": False, "items": 0, "newest": str(e)[:120]})
+    return res
+
+
 def collect() -> dict:
     """Ежедневный сбор: новое с прошлого запуска -> метки -> база + markdown-файл дня."""
     CFG.ensure_dirs()
-    stats = {"fetched": 0, "relevant": 0, "errors": []}
+    stats = {"fetched": 0, "relevant": 0, "errors": [], "by_source": {}}
     fresh: list[dict] = []
     with db.conn() as c:
         state = {r["channel"]: r["last_post_id"] for r in c.execute("SELECT * FROM channel_state")}
-    for ch in CFG.news_channels:
-        ch = ch.lstrip("@")
+    for src in load_sources():
+        name = src["name"]
         try:
-            posts = fetch_channel(ch, state.get(ch, 0))
+            if src["kind"] == "tg":
+                posts = fetch_channel(name, state.get(name, 0))
+                if posts:
+                    with db.conn() as c:
+                        c.execute("INSERT INTO channel_state VALUES(?,?) ON CONFLICT(channel) DO UPDATE SET "
+                                  "last_post_id=excluded.last_post_id", (name, max(p["post_id"] for p in posts)))
+                if src.get("general"):
+                    posts = [p for p in posts if web.REAL_ESTATE_RE.search(p["text"])]
+            else:
+                posts = fetch_web_source(src)
         except Exception as e:
-            stats["errors"].append(f"{ch}: {e}")
+            stats["errors"].append(f"{name}: {str(e)[:150]}")
             continue
+        stats["by_source"][name] = len(posts)
         fresh.extend(posts)
-        if posts:
-            with db.conn() as c:
-                c.execute("INSERT INTO channel_state VALUES(?,?) ON CONFLICT(channel) DO UPDATE SET "
-                          "last_post_id=excluded.last_post_id", (ch, max(p["post_id"] for p in posts)))
     stats["fetched"] = len(fresh)
     if not fresh:
         return stats
@@ -156,6 +249,7 @@ def collect() -> dict:
     with (CFG.news_dir / "raw" / f"{day}.jsonl").open("a", encoding="utf-8") as f:
         f.write("".join(json.dumps(p, ensure_ascii=False) + "\n" for p in fresh))
     tagged = tag_posts(fresh)
+    _mark_seen([p["id"] for p in fresh if ":" in p["id"]])
     relevant = [t for t in tagged if t.get("relevant")]
     with db.conn() as c:
         for t in tagged:

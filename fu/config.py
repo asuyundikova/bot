@@ -81,6 +81,10 @@ class Config:
         return self.data_dir / "state.db"
 
     @property
+    def sources_path(self) -> Path:
+        return ROOT / "sources.txt"
+
+    @property
     def rules_path(self) -> Path:
         return ROOT / "rules.md"
 

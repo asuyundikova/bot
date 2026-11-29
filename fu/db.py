@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS news (
     relevant INTEGER, used_count INTEGER DEFAULT 0,
     created_at TEXT DEFAULT (datetime('now','localtime'))
 );
+CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, created_at TEXT DEFAULT (datetime('now','localtime')));
 CREATE TABLE IF NOT EXISTS channel_state (channel TEXT PRIMARY KEY, last_post_id INTEGER);
 """
 
