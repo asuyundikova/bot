@@ -13,6 +13,7 @@
 - Отдельный Telegram-бот follow-up (`followup-bot.service`): карточки с кнопкой «Открыть в WhatsApp» и отметками.
 - Таймеры: `followup-news.timer` (каждый день 07:10 Dubai), `followup-queue.timer` (понедельник 09:40 Dubai).
 - LLM-вызовы идут через `claude -p` (подписка), см. `fu/llm.py`.
+- Westcore CRM — через MCP-коннектор Claude Code (`fu/crm.py`, `fu/crm_jobs.py`). Таймеры: `followup-crm-watch` (новые лиды каждые 20 мин), `followup-crm-evening` (19:30), `followup-crm-sync` (07:30).
 
 ## Команды
 ```
@@ -21,6 +22,8 @@
 .venv/bin/python -m fu queue --dry    # кого выберет очередь (без LLM)
 .venv/bin/python -m fu queue          # собрать и отправить очередь
 .venv/bin/python -m fu news           # собрать новости
+.venv/bin/python -m fu crm-check      # доступ к CRM
+.venv/bin/python -m fu crm-sync       # лиды CRM -> список (план Б+В)
 .venv/bin/python -m fu sources        # проверить источники (без LLM); нерабочие — закомментировать в sources.txt
 journalctl -u followup-bot -n 100     # журнал бота
 systemctl list-timers 'followup-*'
@@ -34,5 +37,6 @@ cd /opt/followup && git pull && .venv/bin/pip install -q -r requirements.txt && 
 ## Нельзя
 - Никогда не отправлять сообщения в WhatsApp автоматически. Только карточки Аиде — она отправляет сама.
 - Не писать людям со статусом `do_not_contact`, `closed`, `excluded`, `paused`.
+- В CRM писать (заметка, статус) только по кнопке Аиды. Никогда: удалять, переназначать, слать письма, переводить в Lead Pool.
 - Не обещать доходность и рост цен, не выдумывать цены и наличие.
 - Не коммитить `.env`, `secrets/`, `data/` (там телефоны и переписки клиентов).

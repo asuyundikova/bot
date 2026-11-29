@@ -22,6 +22,10 @@ def main(argv=None):
     sub.add_parser("news", help="собрать новости с каналов")
     sub.add_parser("stats", help="сводка в Telegram")
     sub.add_parser("sources", help="проверить источники новостей (без LLM)")
+    sub.add_parser("crm-sync", help="лиды из CRM -> список контактов (план Б+В)")
+    sub.add_parser("crm-watch", help="новые лиды CRM -> Telegram")
+    sub.add_parser("crm-evening", help="вечернее напоминание по CRM")
+    sub.add_parser("crm-check", help="проверить доступ к CRM")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -65,6 +69,21 @@ def main(argv=None):
         from . import news
         for r in news.check_sources():
             print(("OK  " if r["ok"] else "ERR ") + f"{r['source']:<24} {r['kind']:<4} {r['items']:>3}  {r['newest']}")
+    elif a.cmd.startswith("crm"):
+        from .config import CFG
+        if not CFG.crm_enabled and a.cmd != "crm-check":
+            print("FU_CRM_ENABLED=0 — пропускаю")
+            return
+        from . import crm, crm_jobs
+        if a.cmd == "crm-sync":
+            print(json.dumps(crm.sync(), ensure_ascii=False, indent=2))
+        elif a.cmd == "crm-watch":
+            print("новых лидов:", crm_jobs.watch())
+        elif a.cmd == "crm-evening":
+            print(json.dumps(crm_jobs.evening(), ensure_ascii=False))
+        else:
+            p = crm.call("my_pipeline")
+            print("OK, статусы:", ", ".join(f"{x['status']} {x['leads']}" for x in p.get("statuses", [])))
     elif a.cmd == "stats":
         from .bot import cmd_stats
         cmd_stats([])

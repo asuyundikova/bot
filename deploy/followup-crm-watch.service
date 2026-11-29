@@ -1,0 +1,11 @@
+[Unit]
+Description=Follow-up: crm-watch
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__DIR__
+Environment=HOME=__HOME__
+Environment=PATH=__PATH__
+ExecStart=__DIR__/.venv/bin/python -m fu crm-watch
+TimeoutStartSec=1500

@@ -1,0 +1,9 @@
+[Unit]
+Description=Follow-up: evening CRM reminder
+
+[Timer]
+OnCalendar=*-*-* 19:30:00 Asia/Dubai
+Persistent=true
+
+[Install]
+WantedBy=timers.target

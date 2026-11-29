@@ -45,6 +45,12 @@ class Config:
     claude_model: str = os.environ.get("FU_CLAUDE_MODEL", "sonnet")
     claude_timeout: int = int(os.environ.get("FU_CLAUDE_TIMEOUT", "240"))
 
+    # Westcore CRM (MCP-коннектор Claude Code на сервере)
+    crm_enabled: bool = os.environ.get("FU_CRM_ENABLED", "0") == "1"
+    crm_tool_prefix: str = os.environ.get("FU_CRM_TOOL_PREFIX", "mcp__westcore__")
+    crm_model: str = os.environ.get("FU_CRM_MODEL", "haiku")  # только вызывает инструмент — хватает быстрой модели
+    crm_new_lead_days: int = int(os.environ.get("FU_CRM_NEW_LEAD_DAYS", "60"))
+
     # Правила follow-up (жёсткие, проверяются кодом)
     min_days_between: int = int(os.environ.get("FU_MIN_DAYS", "7"))
     batch_size: int = int(os.environ.get("FU_BATCH", "10"))

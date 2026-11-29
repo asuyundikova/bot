@@ -22,7 +22,8 @@ for f in deploy/*.service deploy/*.timer; do
     "$f" | $SUDO tee "/etc/systemd/system/$(basename "$f")" >/dev/null
 done
 $SUDO systemctl daemon-reload
-$SUDO systemctl enable --now followup-bot.service followup-news.timer followup-queue.timer
+TIMERS=$(cd deploy && ls followup-*.timer)
+$SUDO systemctl enable --now followup-bot.service $TIMERS
 $SUDO systemctl restart followup-bot.service
 echo "✅ установлено. Проверка:"
 .venv/bin/python -m fu check || true

@@ -55,7 +55,7 @@ def score(row: dict, today: date | None = None) -> float:
     # пик интереса — 2..8 недель тишины; дальше плавно ниже
     silence_score = min(silence, 56) - max(0, silence - 120) * 0.1
     broker_bonus = 3 if (row.get("role") or "").startswith("broker") else 0
-    return (4 - pr) * 30 + silence_score + broker_bonus
+    return (4 - pr) * 100 + silence_score + broker_bonus  # приоритет важнее давности (план Б раньше В)
 
 
 def pick(rows: list[dict], limit: int | None = None, today: date | None = None, cfg=CFG) -> list[dict]:

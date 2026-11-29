@@ -1,0 +1,9 @@
+[Unit]
+Description=Follow-up: new CRM leads to Telegram every 20 minutes, 08:00-23:00 Dubai
+
+[Timer]
+OnCalendar=*-*-* 08..22:00/20:00 Asia/Dubai
+Persistent=false
+
+[Install]
+WantedBy=timers.target

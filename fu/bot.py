@@ -22,12 +22,13 @@ HELP = """<b>Follow-up</b>
 /queue — собрать очередь сейчас (обычно сама по понедельникам)
 /news — собрать новости сейчас (обычно сами каждое утро)
 /sources — проверить, открываются ли каналы и сайты
+/crm — подтянуть лиды из CRM (обычно само перед очередью)
 /stats — сводка
 /find имя или телефон — карточка человека
 /note телефон текст — добавить заметку"""
 
 # что ждём от Аиды следующим сообщением: ("edit"|"reply_note"|"regen", card_id)
-pending_input: dict[int, tuple[str, int]] = {}
+pending_input: dict[int, tuple] = {}
 review_list: list[str] = []
 busy = threading.Lock()
 
@@ -138,6 +139,16 @@ def cmd_sources(_args):
     run_bg("Проверяю источники", news.check_sources, done)
 
 
+def cmd_crm(_args):
+    if not CFG.crm_enabled:
+        tg.send("CRM выключена: FU_CRM_ENABLED=1 в .env")
+        return
+    from . import crm
+    run_bg("Обновляю список из CRM", crm.sync,
+           lambda r: tg.send(f"CRM → список: живых {r['live']}, свежих New Lead {r['new_fresh']}, "
+                             f"новых в списке {r['added']}, обновлено {r['updated']}"))
+
+
 def cmd_stats(_args):
     rows = get_store().all()
     st = Counter(r.get("status") or "new" for r in rows)
@@ -189,7 +200,7 @@ def cmd_note(args):
 
 
 COMMANDS = {"/import": cmd_import, "/review": cmd_review, "/queue": cmd_queue, "/news": cmd_news,
-            "/stats": cmd_stats, "/sources": cmd_sources, "/find": cmd_find, "/note": cmd_note}
+            "/stats": cmd_stats, "/sources": cmd_sources, "/crm": cmd_crm, "/find": cmd_find, "/note": cmd_note}
 
 
 # ---------- обработка апдейтов ----------
@@ -228,11 +239,11 @@ def on_text(msg):
     if not waiting:
         tg.send("Команды — /help. Экспорт чата можно просто прислать файлом.")
         return
-    kind, cid = waiting
-    card = queue.get_card(cid)
+    kind, cid = waiting[0], waiting[1]
+    card = queue.get_card(cid) if kind != "crm_note" else {"key": ""}
     if not card:
         return
-    row = get_store().get(card["key"])
+    row = get_store().get(card["key"]) if card.get("key") else None
     if kind == "edit":
         card["text"] = text
         card["reason"] = (card.get("reason") or "") + " · текст Аиды"
@@ -246,6 +257,14 @@ def on_text(msg):
             queue.post_card(card, row)
             return None
         run_bg("Переписываю", job, lambda _r: None)
+    elif kind == "crm_note":
+        from . import crm
+        lead_id = waiting[2]
+        if text == "-":
+            tg.send("Ок, без заметки")
+            return
+        run_bg("Пишу заметку в CRM", lambda: crm.add_note(lead_id, text),
+               lambda _r: tg.send("📝 Заметка в CRM записана"))
     elif kind == "reply_note":
         if text != "-":
             get_store().update(card["key"], last_topic=f"{date.today()}: {text}")
@@ -275,6 +294,24 @@ def on_callback(cq):
         elif action == "regen":
             pending_input[chat_id] = ("regen", card["id"])
             tg.send("Что поменять? Например: «короче», «на вы», «без новости, спроси про бюджет». Или «-».")
+    elif data.startswith("n:"):
+        pending_input[chat_id] = ("crm_note", 0, data[2:])
+        tg.send("Текст заметки для CRM одним сообщением (или «-»).")
+    elif kind == "s":
+        from . import crm
+        status = crm.STATUS_CODES.get(action)
+        if not status:
+            return
+        lead_id = ident
+        run_bg(f"Ставлю в CRM статус {status}", lambda: crm.set_status(lead_id, status),
+               lambda r: tg.send(f"✅ CRM: статус <b>{tg.esc(status)}</b>"
+                                 + (f" (был {tg.esc(str(r.get('previous_status') or r.get('previous') or ''))})"
+                                    if isinstance(r, dict) and (r.get('previous_status') or r.get('previous')) else "")))
+        if status in crm.TO_LOCAL_STATUS:
+            store = get_store()
+            hit = next((r for r in store.all() if r.get("crm_id") == lead_id), None)
+            if hit:
+                store.update(hit["key"], status=crm.TO_LOCAL_STATUS[status], crm_status=status)
     elif kind == "r":
         i = int(ident)
         if i >= len(review_list):

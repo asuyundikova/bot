@@ -1,0 +1,59 @@
+"""Задачи CRM для бота и таймеров: новые лиды в Telegram, вечернее напоминание, синхронизация."""
+from __future__ import annotations
+
+import logging
+
+from . import crm, phones, queue, tg
+
+log = logging.getLogger(__name__)
+
+
+def lead_card(lead: dict, title: str = "🆕 Новый лид") -> tuple[str, list]:
+    full = lead
+    try:
+        full = crm.get_lead(lead["lead_id"])
+    except Exception as e:
+        log.warning("get_lead: %s", e)
+    phone = phones.normalize(full.get("phone"), "971")
+    lines = [f"{title}: <b>{tg.esc(full.get('name'))}</b>",
+             f"{tg.esc(full.get('developer_site'))} · {tg.esc(full.get('project'))} · {tg.esc(full.get('country_code') or '')}",
+             f"📞 {tg.esc(full.get('phone'))}  ✉️ {tg.esc(full.get('email'))}",
+             f"Заявка: {tg.esc(crm._dubai_date(full.get('inquired_at')))} · статус: {tg.esc(full.get('status'))}"]
+    if full.get("inquiry_message"):
+        lines.append(f"<i>{tg.esc(full['inquiry_message'][:400])}</i>")
+    note = (full.get("last_note") or {}).get("text")
+    if note:
+        lines.append(f"Последняя заметка: {tg.esc(note[:200])}")
+    buttons = [[{"text": "📲 WhatsApp", "url": phones.wa_link(phone)}]] if phone else []
+    buttons += queue.crm_buttons(full["lead_id"])
+    return "\n".join(lines), buttons
+
+
+def watch() -> int:
+    """Каждые 20 минут: новые лиды — сразу Аиде."""
+    fresh = crm.new_leads_since_last()
+    for lead in reversed(fresh):
+        text, btn = lead_card(lead)
+        tg.send(text, btn)
+    return len(fresh)
+
+
+def evening() -> dict:
+    """Вечер: лиды последних 3 дней со статусом New Lead и пропущенные follow-up в CRM."""
+    stale = crm.stale_new_leads(72)
+    try:
+        missed = crm.follow_ups(status="missed")
+    except Exception:
+        missed = []
+    if not stale and not missed:
+        tg.send("🌙 CRM: все свежие лиды со статусом, пропущенных follow-up нет 👍")
+        return {"stale": 0, "missed": 0}
+    tg.send(f"🌙 <b>CRM на вечер</b>: без статуса {len(stale)}, пропущенных follow-up {len(missed)}.\n"
+            "Нажми статус под карточкой — он запишется в CRM.")
+    for lead in stale[:10]:
+        text, btn = lead_card(lead, "⏳ Статус не обновлён")
+        tg.send(text, btn)
+    for f in missed[:10]:
+        tg.send(f"⏰ Пропущен follow-up: <b>{tg.esc(f.get('lead_name') or f.get('name') or '')}</b> "
+                f"{tg.esc(str(f.get('due_at') or f.get('at') or ''))}\n{tg.esc(str(f.get('note') or f.get('text') or ''))[:300]}")
+    return {"stale": len(stale), "missed": len(missed)}

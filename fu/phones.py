@@ -21,14 +21,15 @@ def normalize(raw: str | None, default_cc: str = "971") -> str:
         digits = digits[2:]
     if not digits:
         return ""
-    # Местный формат ОАЭ: 050 123 4567 / 50 123 4567
-    if default_cc == "971":
+    explicit = str(raw).strip().startswith(("+", "00"))
+    # Местный формат ОАЭ: 050 123 4567 / 50 123 4567 (только если код страны не указан явно)
+    if default_cc == "971" and not explicit:
         if len(digits) == 10 and digits.startswith("05"):
             digits = "971" + digits[1:]
         elif len(digits) == 9 and digits.startswith("5"):
             digits = "971" + digits
     # Российский 8XXXXXXXXXX
-    if len(digits) == 11 and digits.startswith("8") and not str(raw).strip().startswith("+"):
+    if len(digits) == 11 and digits.startswith("8") and not explicit:
         digits = "7" + digits[1:]
     if not (8 <= len(digits) <= 15):
         return ""

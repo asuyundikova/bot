@@ -36,6 +36,8 @@ COLUMNS: dict[str, str] = {
     "next_after": "не раньше",
     "notes": "заметки",
     "chat_file": "файл чата",
+    "crm_id": "id в CRM",
+    "crm_status": "статус в CRM",
     "updated_at": "обновлено",
 }
 KEYS = list(COLUMNS)
