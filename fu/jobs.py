@@ -73,6 +73,73 @@ def _demo():
     return "Примеры карточек отправлены"
 
 
+ACCEPTANCE = [
+    "Сравни застройщиков Tarrad и Samana: что есть у каждого, чем отличаются по всем полям карточки застройщика, и "
+    "отдельный вывод «на кого выгоднее работать» по моим критериям.",
+    "Запрос клиента: 1BR за 700–800 тысяч дирхамов. Я по опыту ожидаю, что за этот бюджет найдутся только студии. "
+    "Проверь по данным: есть ли 1BR в этом бюджете и где; если нет — что предложить взамен. Полный формат: вывод, три "
+    "варианта с цифрами, текст для WhatsApp на английском, источники.",
+]
+
+
+def _acceptance():
+    from . import assistant, tg
+    for i, q in enumerate(ACCEPTANCE, 1):
+        tg.send(f"🧪 <b>Приёмочный тест {i}</b>: {tg.esc(q[:120])}…")
+        db_reset_session()
+        assistant.render(assistant.ask(q))
+    return "Приёмочные тесты отправлены"
+
+
+def db_reset_session():
+    from . import db
+    db.kv_set("assistant_session", {})  # каждый тест — с чистого листа
+
+
+def _find_exports():
+    """Ищет на сервере выгрузку из ChatGPT (conversations.json, chat.html, архивы OpenAI) и материалы книги."""
+    import os
+    from . import tg
+    roots = ["/root", "/home", "/opt", "/srv", "/var/www", "/tmp"]
+    skip = {".venv", "node_modules", ".git", ".cache", "site-packages", "proc", "whisper"}
+    hits = []
+    for root in roots:
+        for d, dirs, files in os.walk(root):
+            dirs[:] = [x for x in dirs if x not in skip and not x.startswith(".npm")]
+            if d.count(os.sep) - root.count(os.sep) > 6:
+                dirs[:] = []
+                continue
+            for f in files:
+                low = f.lower()
+                if (low in ("conversations.json", "chat.html", "message_feedback.json")
+                        or "chatgpt" in low or "openai" in low
+                        or (low.endswith((".zip", ".md", ".docx", ".pdf", ".txt"))
+                            and any(w in low for w in ("брокер", "broker", "книг", "book", "аналитик", "analyt")))):
+                    full = os.path.join(d, f)
+                    try:
+                        hits.append((full, os.path.getsize(full)))
+                    except OSError:
+                        pass
+    if not hits:
+        tg.send("🔎 Выгрузку из ChatGPT на сервере не нашла. Перетащи файл в чат с Claude или пришли боту.")
+        return "Выгрузка не найдена"
+    tg.send("🔎 <b>Нашла на сервере</b>:\n" + "\n".join(f"• <code>{tg.esc(h)}</code> ({sz // 1024} КБ)"
+                                                        for h, sz in hits[:40]))
+    return f"Найдено файлов: {len(hits)}"
+
+
+def _wave(n):
+    def run():
+        from . import kb, tg
+        tg.send(f"📚 Собираю базу знаний, волна {n}. Это долго (часы); буду писать по каждому району.")
+        r = kb.run_wave(n, notify=tg.send)
+        tg.send(f"📚 Волна {n} готова: районов {r['areas']['count']}, застройщиков {r['developers']['count']}, "
+                f"проектов {r['projects']['count']}; пустых полей: районы {r['areas']['empty_fields']}, "
+                f"застройщики {r['developers']['empty_fields']}, проекты {r['projects']['empty_fields']}")
+        return f"Волна {n} базы знаний собрана"
+    return run
+
+
 JOBS = {
     "crm_sync": ("Обновить список из CRM", _crm_sync, lambda: CFG.crm_enabled),
     "news": ("Собрать новости", _news, lambda: True),
@@ -81,6 +148,11 @@ JOBS = {
     "queue": ("Собрать очередь follow-up", _queue, lambda: True),
     "report": ("Отчёт о состоянии", _report, lambda: True),
     "demo": ("Примеры карточек", _demo, lambda: True),
+    "acceptance": ("Приёмочные тесты аналитика", _acceptance, lambda: True),
+    "find_exports": ("Поиск выгрузки ChatGPT", _find_exports, lambda: True),
+    "kb_wave1": ("База знаний: волна 1", _wave(1), lambda: True),
+    "kb_wave2": ("База знаний: волна 2", _wave(2), lambda: True),
+    "kb_wave3": ("База знаний: волна 3", _wave(3), lambda: True),
 }
 ALL = ["crm_sync", "news", "crm_watch", "crm_evening", "queue", "report"]
 

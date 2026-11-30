@@ -413,6 +413,12 @@ def on_callback(cq):
             hit = next((r for r in store.all() if r.get("crm_id") == lead_id), None)
             if hit:
                 store.update(hit["key"], status=crm.TO_LOCAL_STATUS[status], crm_status=status)
+    elif data.startswith("src:"):
+        from . import assistant
+        tg.send(assistant.sources_text(int(data[4:])))
+    elif kind == "rw":
+        from . import assistant
+        assistant.rewrite(action, int(ident))
     elif kind == "p":
         from . import approve_mcp
         res = approve_mcp.answer(int(ident), action)

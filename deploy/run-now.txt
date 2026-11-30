@@ -2,3 +2,4 @@
 # Формат: <уникальный id> <задачи через пробел>   Задачи: all | crm_sync news crm_watch crm_evening queue report
 2026-11-29-run-all all
 2026-11-29-demo-cards demo
+2026-11-30-analyst-start find_exports acceptance

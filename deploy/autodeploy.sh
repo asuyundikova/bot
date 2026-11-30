@@ -27,7 +27,11 @@ run_requests() {  # deploy/run-now.txt: «<id> <задачи...>» — выпо�
   id="${line%% *}"; jobs="${line#* }"
   grep -qx "$id" "$done" 2>/dev/null && return 0
   echo "$id" >> "$done"
-  .venv/bin/python -m fu jobs $jobs --notify >/tmp/fu-run-now.log 2>&1 || true
+  # отдельной службой: долгие задачи (база знаний — часы) не обрываются вместе с автообновлением
+  systemd-run --quiet --collect --unit "fu-run-$(echo "$id" | tr -c 'a-zA-Z0-9-' '-' | cut -c1-40)" \
+    --working-directory="$DIR" --setenv=HOME="$HOME" --setenv=PATH="$PATH" \
+    "$DIR/.venv/bin/python" -m fu jobs $jobs --notify >/tmp/fu-run-now.log 2>&1 \
+    || .venv/bin/python -m fu jobs $jobs --notify >>/tmp/fu-run-now.log 2>&1 || true
 }
 if ! git fetch -q origin "$BRANCH" 2>/tmp/fu-fetch.err; then
   alert_once fetch "⚠️ Автообновление: не могу скачать код с GitHub ($(tail -1 /tmp/fu-fetch.err | cut -c1-150)). Попроси агента на VPS настроить доступ git для фоновых служб."
