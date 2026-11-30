@@ -4,3 +4,4 @@ gspread>=6.0
 google-auth>=2.20
 faster-whisper==1.2.1
 av==19.0.2
+openpyxl==3.1.5

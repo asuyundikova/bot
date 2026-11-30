@@ -264,8 +264,20 @@ COMMANDS = {"/import": cmd_import, "/review": cmd_review, "/queue": cmd_queue, "
 def on_document(msg):
     doc = msg["document"]
     name = doc.get("file_name") or "chat.txt"
-    if not name.lower().endswith((".zip", ".txt")):
-        tg.send("Нужен .zip или .txt из «Экспорт чата» → «Без медиафайлов».")
+    low = name.lower()
+    is_chat_export = low.endswith(".zip") or (low.endswith(".txt") and "whatsapp" in low)
+    if not is_chat_export:  # любой другой файл — ассистенту: он сам поймёт, что это (например, список админов групп)
+        if doc.get("file_size", 0) > 20 * 1024 * 1024:
+            tg.send("Файл больше 20 МБ — Telegram не даёт боту скачать такой.")
+            return
+        files = CFG.data_dir / "files"
+        files.mkdir(parents=True, exist_ok=True)
+        dest = files / f"{int(time.time())}-{name.replace('/', '_')}"
+        tg.download(doc["file_id"], dest)
+        from . import assistant
+        assistant.handle(f"Аида прислала файл {dest} (имя «{name}»). Подпись: «{msg.get('caption') or ''}». "
+                         "Посмотри, что это, и сделай, что она просит; если не сказала — коротко скажи, что в файле, "
+                         "и предложи действие.")
         return
     if doc.get("file_size", 0) > 20 * 1024 * 1024:
         tg.send("Файл больше 20 МБ — экспортируй без медиа.")
@@ -434,6 +446,27 @@ def on_callback(cq):
             run_bg("Пишу в CRM", lambda: assistant.confirm(n), lambda r: tg.send(r))
         else:
             tg.send("Ок, не записываю")
+    elif kind == "g":
+        from . import regroup
+        phone = ident
+        row = regroup.get(phone)
+        if not row:
+            return
+        if action == "send":
+            text, _ = regroup.card(row)
+            tg.edit(cq["message"]["message_id"], text + f"\n\n❓ <b>Отправить этот текст на +{tg.esc(phone)}?</b>",
+                    [[{"text": "Да, отправить", "callback_data": f"g:yes:{phone}"},
+                      {"text": "Отмена", "callback_data": f"g:no:{phone}"}]])
+        elif action == "yes":
+            regroup.queue_send(phone)
+        elif action == "no":
+            regroup.update(phone, status="card")
+        elif action == "done":
+            regroup.update(phone, status="sent", sent_at=time.strftime("%Y-%m-%d %H:%M"))
+        elif action == "skip":
+            regroup.update(phone, status="skipped")
+        elif action == "del":
+            regroup.update(phone, status="removed")
     elif kind == "x":
         from . import copilot
         d = copilot.get(int(ident))
@@ -538,6 +571,8 @@ def wa_loop():
         try:
             wa_live.ingest()
             copilot.tick()
+            from . import regroup
+            regroup.tick()
         except Exception:
             log.error("wa ingest: %s", traceback.format_exc())
         time.sleep(20)

@@ -145,6 +145,8 @@ def ingest(now: float | None = None) -> dict:
         elif t == "sent":
             from . import copilot
             try:
+                from . import regroup
+                regroup.on_sent(ev.get("ref", ""), bool(ev.get("ok")), ev.get("error", ""))
                 copilot.on_sent(ev.get("ref", ""), bool(ev.get("ok")), ev.get("error", ""))
             except Exception as e:
                 log.warning("on_sent: %s", e)
@@ -185,8 +187,10 @@ def _cards_for(key: str, statuses: tuple[str, ...], days: int = 21) -> list[dict
 def _on_live(ev: dict, key: str, stats: dict) -> None:
     from . import queue
 
-    from . import copilot
+    from . import copilot, regroup
 
+    if not ev["fromMe"] and key.isdigit() and regroup.on_incoming(key, ev["text"]):
+        return  # ответ админа группы — Аиде сообщили, разбор помощника не нужен
     store = get_store()
     row = store.get(key) or next((r for r in store.all() if r.get("phone") == key), None)
     if ev["fromMe"]:
