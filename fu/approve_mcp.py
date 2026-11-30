@@ -24,15 +24,42 @@ TOOL = {
 }
 
 
-def describe(tool: str, inp: dict) -> str:
+EXPLAIN_SCHEMA = {"type": "object", "properties": {
+    "what": {"type": "string", "description": "Что делает команда, простыми словами по-русски, одно предложение, "
+                                              "без терминов (для человека, который не программист)"},
+    "changes": {"type": "boolean", "description": "true — что-то меняет/удаляет/устанавливает/перезапускает; "
+                                                  "false — только смотрит"}},
+    "required": ["what", "changes"]}
+
+
+def explain(tool: str, inp: dict) -> dict:
+    """Короткое объяснение для Аиды. Если модель не ответила быстро — объяснение из описания команды."""
+    text = inp.get("command") if tool == "Bash" else json.dumps(inp, ensure_ascii=False)[:1500]
+    try:
+        from . import llm
+        return llm.ask_json(f"Инструмент: {tool}\n{text}\nОписание от автора: {inp.get('description', '')}",
+                            EXPLAIN_SCHEMA, model="haiku", timeout=40, retries=0)
+    except Exception:
+        what = inp.get("description") or ("Изменить файл " + str(inp.get("file_path", "")) if tool != "Bash"
+                                           else "Выполнить команду на сервере")
+        return {"what": what, "changes": True}
+
+
+def describe(tool: str, inp: dict, ex: dict | None = None) -> str:
+    ex = ex or explain(tool, inp)
     if tool == "Bash":
-        return f"<b>Команда:</b>\n<pre>{tg.esc(str(inp.get('command', ''))[:2500])}</pre>" + (
-            f"\n{tg.esc(inp.get('description', ''))}" if inp.get("description") else "")
-    if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+        tech = str(inp.get("command", ""))[:2000]
+    elif tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
         body = inp.get("content") or inp.get("new_string") or json.dumps(inp.get("edits", ""), ensure_ascii=False)
-        return (f"<b>{tool}</b> файла <code>{tg.esc(str(inp.get('file_path', '')))}</code>\n"
-                f"<pre>{tg.esc(str(body)[:1800])}</pre>")
-    return f"<b>{tg.esc(tool)}</b>\n<pre>{tg.esc(json.dumps(inp, ensure_ascii=False)[:2000])}</pre>"
+        tech = f"{tool} {inp.get('file_path', '')}\n{str(body)[:1500]}"
+    else:
+        tech = f"{tool} {json.dumps(inp, ensure_ascii=False)[:1500]}"
+    # объяснение — подсказка; точная команда всегда видна ниже
+    risk = ("⚠️ По оценке это <b>изменит</b> что-то на сервере." if ex.get("changes")
+            else "👀 По оценке это <b>только просмотр</b>, ничего не меняется.")
+    return (f"🔐 <b>Нужно твоё разрешение</b>\n\n<b>Что хочу сделать:</b> {tg.esc(ex.get('what', ''))}\n{risk}\n\n"
+            "«Да» — выполню, «Не надо» — не буду и предложу другой путь.\n"
+            f"<blockquote expandable>Точная команда:\n{tg.esc(tech)}</blockquote>")
 
 
 def decide(tool: str, inp: dict, wait: int = WAIT_SEC, poll: float = 1.0) -> dict:
@@ -41,11 +68,13 @@ def decide(tool: str, inp: dict, wait: int = WAIT_SEC, poll: float = 1.0) -> dic
     n = (db.kv_get("approval_n", 0) or 0) + 1
     db.kv_set("approval_n", n)
     db.kv_set(f"approval:{n}", {"status": "pending", "tool": tool})
+    ex = explain(tool, inp)
+    db.kv_set(f"approval:{n}", {"status": "pending", "tool": tool, "what": ex.get("what", "")})
     try:
-        tg.send("🔐 <b>Разрешить?</b>\n" + describe(tool, inp),
-                [[{"text": "✅ Разрешить", "callback_data": f"p:yes:{n}"},
-                  {"text": "❌ Нет", "callback_data": f"p:no:{n}"}],
-                 [{"text": "✅ Разрешать всё 30 минут", "callback_data": f"p:all:{n}"}]])
+        tg.send(describe(tool, inp, ex),
+                [[{"text": "✅ Да, выполни", "callback_data": f"p:yes:{n}"},
+                  {"text": "❌ Не надо", "callback_data": f"p:no:{n}"}],
+                 [{"text": "✅ Да, и 30 минут больше не спрашивай", "callback_data": f"p:all:{n}"}]])
     except Exception as e:  # без Telegram не разрешаем ничего
         sys.stderr.write(f"approve_mcp telegram: {e}\n")
         db.kv_set(f"approval:{n}", {"status": "no", "tool": tool})
@@ -62,6 +91,13 @@ def decide(tool: str, inp: dict, wait: int = WAIT_SEC, poll: float = 1.0) -> dic
     return {"behavior": "deny", "message": "Аида не ответила за 15 минут — действие не выполнено."}
 
 
+def pending() -> dict | None:
+    """Последний вопрос, который ждёт ответа Аиды."""
+    n = db.kv_get("approval_n", 0) or 0
+    cur = db.kv_get(f"approval:{n}", {}) or {}
+    return cur if cur.get("status") == "pending" else None
+
+
 def answer(n: int, choice: str) -> str:
     """Вызывается ботом по кнопке."""
     cur = db.kv_get(f"approval:{n}", {}) or {}
@@ -70,8 +106,8 @@ def answer(n: int, choice: str) -> str:
     db.kv_set(f"approval:{n}", {**cur, "status": choice})
     if choice == "all":
         db.kv_set("approve_all_until", time.time() + 30 * 60)
-        return "✅ Разрешено. 30 минут разрешаю всё без вопросов."
-    return "✅ Разрешено" if choice == "yes" else "❌ Отказано"
+        return "✅ Выполняю. Следующие 30 минут не буду спрашивать."
+    return "✅ Выполняю" if choice == "yes" else "❌ Не буду"
 
 
 def _reply(id_, result=None, error=None):

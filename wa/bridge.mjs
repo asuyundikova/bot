@@ -19,7 +19,8 @@ const PHONE = (process.env.FU_WA_PHONE || '').replace(/\D/g, '')
 const OUTBOX = path.join(DATA, 'outbox.jsonl')
 const PAIR_MODE = process.env.FU_WA_PAIR || 'code' // code | qr
 const MAX_PAIR = 3
-const BROWSER = (process.env.FU_WA_BROWSER || 'macOS:Desktop').split(':')
+// разные способы представиться: WhatsApp иногда сразу рвёт соединение (428) для одного и пускает другой
+const BROWSERS = (process.env.FU_WA_BROWSER || 'macOS:Desktop,ubuntu:Chrome,macOS:Chrome').split(',').map(b => b.split(':'))
 const SEND_STATE = path.join(DATA, 'send-state.json')
 const SEND_CFG = { enabled: process.env.FU_WA_SEND === '1', minGapSec: 25, dailyMax: Number(process.env.FU_WA_SEND_DAILY || 40) }
 const logger = pino({ level: process.env.FU_WA_LOG || 'warn' })
@@ -108,6 +109,10 @@ async function drainOutbox () {
 setInterval(() => { drainOutbox().catch(e => console.error('outbox', e.message)) }, 3000)
 
 let waVersion = null
+function browserNow () {
+  const [os, name] = BROWSERS[Math.min(pairAttempts, BROWSERS.length - 1)]
+  return (Browsers[os] || Browsers.macOS)(name || 'Desktop')
+}
 let firstStart = true
 
 async function start () {
@@ -133,7 +138,7 @@ async function start () {
     ...(waVersion ? { version: waVersion } : {}),
     auth: state,
     logger,
-    browser: (Browsers[BROWSER[0]] || Browsers.macOS)(BROWSER[1] || 'Desktop'), // macOS:Desktop — так приходит полная история
+    browser: browserNow(), // macOS:Desktop — так приходит полная история; при неудаче — следующий вариант
     syncFullHistory: true,
     markOnlineOnConnect: false, // не «в сети» — уведомления на телефоне продолжают приходить
     emitOwnEvents: false,
@@ -157,7 +162,7 @@ async function start () {
         process.exit(0)
       }
       let sentCode = false
-      if (PAIR_MODE !== 'qr') {
+      if (PAIR_MODE !== 'qr' && pairAttempts < MAX_PAIR - 1) { // последняя попытка — сразу QR
         try {
           await new Promise(r => setTimeout(r, 2000)) // сокет должен успеть установить соединение
           const code = await sock.requestPairingCode(PHONE)
@@ -189,8 +194,8 @@ async function start () {
       const err = lastDisconnect?.error
       const code = err?.output?.statusCode
       const why = (err?.message || '').slice(0, 160)
-      emit({ t: 'status', state: 'close', code, error: why, registered: !!state.creds.registered, ts: Math.floor(Date.now() / 1000) })
-      console.error(`connection closed: code=${code} registered=${!!state.creds.registered} ${why}`)
+      emit({ t: 'status', state: 'close', code, error: why, registered: !!state.creds.registered, qr: !!pairingAsked, browser: browserNow()[0] + '/' + browserNow()[1], version: waVersion ? waVersion.join('.') : 'bundled', ts: Math.floor(Date.now() / 1000) })
+      console.error(`connection closed: code=${code} registered=${!!state.creds.registered} qr_seen=${pairingAsked} browser=${browserNow().join('/')} ${why}`)
       if (code === DisconnectReason.loggedOut) {
         await tg('⚠️ WhatsApp отвязан (вышли из «Связанных устройств» или долго не было телефона). ' +
           'Чтобы привязать снова: /wa_relink в боте.')

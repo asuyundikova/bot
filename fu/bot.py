@@ -321,7 +321,11 @@ def on_text(msg):
         return
     waiting = pending_input.pop(chat_id, None)
     if not waiting:
-        from . import assistant
+        from . import approve_mcp, assistant
+        wait = approve_mcp.pending()
+        if wait:  # ассистент ждёт кнопку — объясняем сразу, сообщение не теряем
+            tg.send("⏸ Сейчас я жду твоего ответа на вопрос выше: <b>" + tg.esc(wait.get("what") or "разрешение")
+                    + "</b>. Нажми «Да» или «Не надо» под ним — и сразу займусь этим сообщением.")
         assistant.handle(text)  # без команд: обычная просьба -> ассистент на сервере
         return
     kind, cid = waiting[0], waiting[1]

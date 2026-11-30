@@ -18,6 +18,11 @@ def sent(tmp_cfg, monkeypatch):
     return out
 
 
+@pytest.fixture(autouse=True)
+def no_llm_explain(monkeypatch):
+    monkeypatch.setattr(approve_mcp, "explain", lambda tool, inp: {"what": "удалить временную папку", "changes": True})
+
+
 def test_mcp_protocol_and_allow_deny(sent, monkeypatch):
     lines = []
     monkeypatch.setattr(approve_mcp.sys, "stdout", io.StringIO())
@@ -36,6 +41,7 @@ def test_mcp_protocol_and_allow_deny(sent, monkeypatch):
     threading.Thread(target=press, args=("no",)).start()
     assert approve_mcp.decide("Bash", {"command": "rm -rf /tmp/x"}, poll=0.02)["behavior"] == "deny"
     assert "rm -rf /tmp/x" in sent[-1][0] and sent[-1][1][0][0]["callback_data"].startswith("p:yes:")
+    assert "Что хочу сделать" in sent[-1][0] and "удалить временную папку" in sent[-1][0]
     threading.Thread(target=press, args=("all",)).start()
     assert approve_mcp.decide("Bash", {"command": "systemctl restart x"}, poll=0.02)["behavior"] == "allow"
     n_before = db.kv_get("approval_n")
@@ -120,3 +126,18 @@ def test_decode_telegram_voice(tmp_path):
     out.close()
     a = assistant.decode_audio(p)
     assert a.dtype == np.float32 and 15000 < len(a) < 17500 and 0.2 < abs(a).max() < 0.4
+
+
+def test_card_plain_language_and_busy_notice(sent, tmp_cfg, monkeypatch):
+    html = approve_mcp.describe("Bash", {"command": "journalctl -u followup-wa -n 25"},
+                                {"what": "Посмотреть журнал WhatsApp-моста", "changes": False})
+    assert "Посмотреть журнал" in html and "только просмотр" in html and "journalctl -u followup-wa" in html
+    db.kv_set("approval_n", 5)
+    db.kv_set("approval:5", {"status": "pending", "what": "Посмотреть журнал WhatsApp-моста"})
+    from fu import bot
+    monkeypatch.setattr(tmp_cfg, "tg_owner_id", 1)
+    got = []
+    monkeypatch.setattr(assistant, "handle", lambda text: got.append(text))
+    bot.handle({"update_id": 1, "message": {"from": {"id": 1}, "chat": {"id": 1}, "text": "что за разрешение?"}})
+    assert "жду твоего ответа" in sent[-1][0] and "Посмотреть журнал" in sent[-1][0]
+    assert got == ["что за разрешение?"]  # сообщение не потерялось

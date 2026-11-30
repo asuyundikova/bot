@@ -290,6 +290,7 @@ def status() -> dict:
     _ensure_tables()
     st = db.kv_get("wa_status", {}) or {}
     n = len(list((wa_dir() / "chats").glob("*.jsonl")))
-    return {"state": st.get("state", "нет данных"), "code": st.get("code"),
+    return {"state": st.get("state", "нет данных"), "code": st.get("code"), "error": st.get("error", ""),
+            "qr": st.get("qr"), "browser": st.get("browser", ""), "version": st.get("version", ""),
             "since": datetime.fromtimestamp(st["ts"]).strftime("%Y-%m-%d %H:%M") if st.get("ts") else "",
             "chats": n, "history_done": bool(db.kv_get("wa_history_done"))}

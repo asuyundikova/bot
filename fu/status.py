@@ -71,12 +71,18 @@ def build() -> str:
         w = wa_live.status()
         lines.append(f"- WhatsApp: {w['state']} {w['code'] or ''} с {w['since']}, чатов {w['chats']}, "
                      f"история {'загружена' if w['history_done'] else 'нет'}")
+        if w["state"] != "open":
+            lines.append(f"  - ошибка: {mask(str(w.get('error') or ''))}; дошло до кода/QR: {w.get('qr')}; "
+                         f"вариант: {w.get('browser')}; версия WA: {w.get('version')}")
     except Exception as e:
         lines.append(f"- счётчики недоступны: {mask(str(e))[:200]}")
     errs = _run(["journalctl", "-u", "followup-*", "--since", "-2h", "-p", "warning", "-o", "cat", "-n", "40",
                  "--no-pager"])
     lines += ["", "## Предупреждения и ошибки за 2 часа (номера, почта и тексты скрыты)", "```",
               mask(errs)[-6000:] or "нет", "```"]
+    if CFG.wa_enabled:  # журнал моста — его выход «успешный», поэтому в падения он не попадает
+        wa_log = _run(["journalctl", "-u", "followup-wa", "-n", "20", "-o", "cat", "--no-pager"])
+        lines += ["", "### followup-wa: последние строки", "```", mask(wa_log)[-2500:] or "пусто", "```"]
     # что было перед каждым падением за 2 часа (traceback пишется с обычным приоритетом и выше не попадает)
     for u in UNITS:
         svc = u.replace(".timer", ".service")
