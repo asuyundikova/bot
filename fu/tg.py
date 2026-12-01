@@ -67,3 +67,38 @@ def copy_button(text: str) -> list[dict]:
     if text and len(text) <= COPY_LIMIT:
         return [{"text": "📋 Скопировать текст", "copy_text": {"text": text}}]
     return []
+
+
+def send_file(path, caption: str = "", chat_id: int | None = None):
+    """Файл документом (брошюра, планировки). Лимит Telegram для бота — 50 МБ."""
+    with open(path, "rb") as f:
+        r = requests.post(f"https://api.telegram.org/bot{CFG.tg_token}/sendDocument",
+                          data={"chat_id": chat_id or CFG.tg_owner_id, "caption": caption[:1000], "parse_mode": "HTML"},
+                          files={"document": (getattr(path, "name", str(path)).split("/")[-1], f)}, timeout=300)
+    data = r.json()
+    if not data.get("ok"):
+        raise RuntimeError(f"telegram sendDocument: {data.get('description')}")
+    return data["result"]
+
+
+def send_photos(paths: list, caption: str = "", chat_id: int | None = None):
+    """До 10 картинок альбомом (каждая до 10 МБ)."""
+    paths = list(paths)[:10]
+    if not paths:
+        return None
+    files, media = {}, []
+    for i, p in enumerate(paths):
+        key = f"p{i}"
+        files[key] = open(p, "rb")
+        media.append({"type": "photo", "media": f"attach://{key}", **({"caption": caption[:1000]} if i == 0 and caption else {})})
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{CFG.tg_token}/sendMediaGroup",
+                          data={"chat_id": chat_id or CFG.tg_owner_id, "media": __import__("json").dumps(media)},
+                          files=files, timeout=300)
+    finally:
+        for f in files.values():
+            f.close()
+    data = r.json()
+    if not data.get("ok"):
+        raise RuntimeError(f"telegram sendMediaGroup: {data.get('description')}")
+    return data["result"]

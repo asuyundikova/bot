@@ -39,7 +39,7 @@ SCHEMA = {
             "items": {"type": "object", "properties": {
                 "type": {"type": "string", "enum": ["run_jobs", "analyze_client", "crm_note", "crm_status",
                                                     "set_pick_mode", "regroup_import", "regroup_settings",
-                                                    "email_lead", "remind"]},
+                                                    "email_lead", "remind", "materials_link", "project_pack"]},
                 "title": {"type": "string", "description": "remind: о чём напомнить (коротко)"},
                 "when": {"type": "string", "description": "remind: ГГГГ-ММ-ДДTЧЧ:ММ по Дубаю; пусто — завтра 10:00"},
                 "path": {"type": "string", "description": "regroup_import: путь к присланному файлу "
@@ -84,6 +84,9 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
 - email_lead (lead_id, text = пожелания) — письмо лиду без WhatsApp: три готовых варианта, каждый открывается
   целиком с фото,
   отправка из CRM только после её «Да, отправить». Найди lead_id через list_my_leads (search по имени).
+- materials_link (path = ссылка SharePoint/OneDrive на папку с материалами застройщика) — запомнить и проверить;
+  project_pack (text = название проекта) — «пришли брошюру X»: брошюра PDF, планировки, прайс, лучшие картинки и
+  write-up (для Аиды по-русски + текст клиенту по-английски) из этой папки.
 - remind (title, when, text = что сказать при возврате) — «напомни мне вернуться к этому»: в боте придёт
   сообщение с кнопкой «↩️ Вернуться к этому».
 Запрещено: отправлять сообщения в WhatsApp, писать в CRM мимо actions, удалять данные без явной просьбы, показывать \
@@ -238,6 +241,22 @@ def apply(actions: list[dict]) -> None:
             from . import email_draft
             tg.send(f"📧 Готовлю письмо для {tg.esc(a.get('client_name') or a['lead_id'])}…")
             email_draft.show_menu(email_draft.draft(a["lead_id"], a.get("text", "")))
+        elif t == "materials_link" and a.get("path"):
+            from . import materials
+            materials.set_link(a["path"])
+            tg.send("📁 Запомнила ссылку на материалы застройщика. Проверяю доступ…")
+            try:
+                idx = materials.build_index()
+                tg.send(f"✅ Папка открылась: {len(idx['folders'])} папок. Скажи «пришли брошюру <проект>».")
+            except Exception as e:
+                tg.send(f"⚠️ {tg.esc(str(e))[:500]}")
+        elif t == "project_pack" and a.get("text"):
+            from . import materials
+            tg.send(f"📁 Собираю материалы по «{tg.esc(a['text'])}»: брошюра, планировки, картинки, write-up…")
+            try:
+                materials.project_pack(a["text"])
+            except Exception as e:
+                tg.send(f"⚠️ {tg.esc(str(e))[:800]}")
         elif t == "remind":
             from datetime import datetime
             from zoneinfo import ZoneInfo
