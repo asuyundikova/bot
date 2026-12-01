@@ -13,18 +13,23 @@ from .config import CFG
 
 log = logging.getLogger(__name__)
 
-SCHEMA = {"type": "object", "properties": {
+VARIANT = {"type": "object", "properties": {
+    "angle": {"type": "string", "description": "Подход этого варианта одной строкой по-русски для Аиды "
+                                              "(например: «коротко: планировка и цена», «сравнение 3 юнитов», "
+                                              "«инвестиция: план оплаты и аренда»)"},
     "subject": {"type": "string", "description": "Тема: конкретная и цепляющая, до 70 символов"},
     "message": {"type": "string", "description": "Текст письма от приветствия до «Kind regards,» (подпись CRM "
-                                                  "добавится сама). Структура: обращение, 1–2 фразы по его запросу, "
-                                                  "2–3 варианта блоками (проект, район, юнит, цена, план оплаты, "
-                                                  "сдача, почему подходит, ссылка на фото/брошюру), лёгкий вопрос"},
-    "images": {"type": "array", "description": "До 6 фото проектов (прямые ссылки на изображения из Reelly или "
-                                               "сайта застройщика) для показа Аиде и ссылок в письме",
+                                                  "добавится сама). Простой текст: абзацы, варианты блоками, ссылки "
+                                                  "на фото/брошюру отдельной строкой"},
+    "images": {"type": "array", "description": "До 6 прямых ссылок на фото проектов (Reelly / сайт застройщика) — "
+                                               "их увидит Аида в боте",
                "items": {"type": "object", "properties": {"url": {"type": "string"}, "caption": {"type": "string"}},
-                         "required": ["url", "caption"]}},
+                         "required": ["url", "caption"]}}},
+    "required": ["angle", "subject", "message", "images"]}
+SCHEMA = {"type": "object", "properties": {
+    "variants": {"type": "array", "items": VARIANT, "description": "РОВНО три разных письма — разный подход и тон"},
     "lang": {"type": "string"}},
-    "required": ["subject", "message", "images", "lang"]}
+    "required": ["variants", "lang"]}
 
 
 def _ensure():
@@ -32,15 +37,20 @@ def _ensure():
         c.execute("""CREATE TABLE IF NOT EXISTS emails (
             id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id TEXT, name TEXT, email TEXT, subject TEXT, message TEXT,
             images TEXT, status TEXT DEFAULT 'draft', created_at TEXT DEFAULT (datetime('now','localtime')))""")
+        cols = [r["name"] for r in c.execute("PRAGMA table_info(emails)")]
+        if "angle" not in cols:
+            c.execute("ALTER TABLE emails ADD COLUMN angle TEXT")
+            c.execute("ALTER TABLE emails ADD COLUMN batch INTEGER")
 
 
-def draft(lead_id: str, instruction: str = "") -> int:
+def draft(lead_id: str, instruction: str = "") -> list[int]:
+    """Три готовых письма разного подхода; возвращает их id."""
     _ensure()
     lead = crm.get_lead(lead_id)
     if not lead.get("email"):
         raise RuntimeError("у лида нет email в CRM")
     tools = ["WebSearch", "WebFetch"] + ([CFG.reelly_server] if CFG.reelly_server else [])
-    prompt = f"""Напиши письмо лиду от Аиды (брокер по новостройкам Дубая). У лида нет WhatsApp, поэтому письмо —
+    prompt = f"""Напиши ТРИ разных варианта письма лиду от Аиды (брокер по новостройкам Дубая). У лида нет WhatsApp, поэтому письмо —
 первое полноценное касание: оно должно быть очень сильным, личным и полезным, а не рекламной рассылкой.
 Подбери под его запрос 2–3 лучших варианта (весь рынок), цифры — только из Reelly/сайтов, с актуальной датой; не
 обещай доходность. CRM отправляет ТОЛЬКО ПРОСТОЙ ТЕКСТ: никакого HTML, markdown, звёздочек и эмодзи-списков. Красоту
@@ -54,11 +64,32 @@ def draft(lead_id: str, instruction: str = "") -> int:
 {crm.render_lead_history(lead)}
 Имя: {lead.get('name')}; страна: {lead.get('country_code')}"""
     res = llm.ask_json(prompt, SCHEMA, model=CFG.copilot_model, timeout=CFG.copilot_timeout, retries=0,
-                       allowed_tools=tools, max_turns=30)
+                       allowed_tools=tools, max_turns=40)
+    ids = []
+    batch = (db.kv_get("email_batch", 0) or 0) + 1
+    db.kv_set("email_batch", batch)
     with db.conn() as c:
-        return c.execute("INSERT INTO emails(lead_id,name,email,subject,message,images) VALUES(?,?,?,?,?,?)",
-                         (lead_id, lead.get("name", ""), lead.get("email", ""), res["subject"], res["message"],
-                          json.dumps(res.get("images") or [], ensure_ascii=False))).lastrowid
+        for v in (res.get("variants") or [])[:3]:
+            ids.append(c.execute(
+                "INSERT INTO emails(lead_id,name,email,subject,message,images,angle,batch) VALUES(?,?,?,?,?,?,?,?)",
+                (lead_id, lead.get("name", ""), lead.get("email", ""), v["subject"], v["message"],
+                 json.dumps(v.get("images") or [], ensure_ascii=False), v.get("angle", ""), batch)).lastrowid)
+    if not ids:
+        raise RuntimeError("не получилось составить письма — попробуй ещё раз")
+    return ids
+
+
+def show_menu(ids: list[int]) -> None:
+    """Три варианта списком: подход и тема; кнопка открывает письмо целиком с фото."""
+    rows, lines = [], []
+    for n, eid in enumerate(ids, 1):
+        e = get(eid)
+        lines.append(f"<b>{n}.</b> {tg.esc(e.get('angle') or '')}\n   <i>{tg.esc(e['subject'])}</i>")
+        rows.append([{"text": f"📧 Открыть вариант {n}", "callback_data": f"em:open:{eid}"}])
+    first = get(ids[0])
+    rows.append([{"text": "🔄 Три новых варианта", "callback_data": f"em:regen:{ids[0]}"}])
+    tg.send(f"📧 <b>Три письма для {tg.esc(first['name'])}</b> &lt;{tg.esc(first['email'])}&gt;\n\n"
+            + "\n\n".join(lines) + "\n\nОткрой любой — покажу целиком с фото.", rows)
 
 
 def get(eid: int) -> dict | None:
@@ -83,7 +114,7 @@ def show(eid: int) -> None:
                    media=[{"type": "photo", "media": i["url"], "caption": i.get("caption", "")[:200]} for i in imgs])
         except Exception as ex:  # картинка по ссылке не открылась у Telegram — письмо всё равно показываем
             log.warning("media group: %s", ex)
-    tg.send(f"📧 <b>Письмо для {tg.esc(e['name'])}</b> &lt;{tg.esc(e['email'])}&gt;\n"
+    tg.send(f"📧 <b>{tg.esc(e.get('angle') or 'Письмо')}</b> — для {tg.esc(e['name'])} &lt;{tg.esc(e['email'])}&gt;\n"
             f"<b>Тема:</b> {tg.esc(e['subject'])}\n\n{tg.esc(e['message'])[:3300]}",
             [[{"text": "✅ Отправить письмо", "callback_data": f"em:send:{eid}"}],
              [{"text": "✏️ Изменить", "callback_data": f"em:edit:{eid}"},

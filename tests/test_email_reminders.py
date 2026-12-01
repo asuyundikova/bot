@@ -27,16 +27,21 @@ def env(tmp_cfg, monkeypatch):
             return {"to": "hans@example.com", "subject": args["subject"], "text": args["message"] + "\n--\nAida, Samana"}
         return {"ok": True}
     monkeypatch.setattr(crm, "call", fake_call)
-    monkeypatch.setattr(llm, "ask_json", lambda p, s, **k: {
-        "subject": "3 villas near Al Jurf that fit your brief", "lang": "en",
-        "message": "Hi Hans,\n\nOption 1 …\n\nKind regards,",
-        "images": [{"url": "https://img.example.com/1.jpg", "caption": "Ohana Al Jurf"}]})
+    monkeypatch.setattr(llm, "ask_json", lambda p, s, **k: {"lang": "en", "variants": [
+        {"angle": f"подход {i}", "subject": f"3 villas near Al Jurf that fit your brief v{i}",
+         "message": "Hi Hans,\n\nOption 1 …\n\nKind regards,",
+         "images": [{"url": "https://img.example.com/1.jpg", "caption": "Ohana Al Jurf"}]} for i in (1, 2, 3)]})
     return sent, api, calls
 
 
 def test_draft_show_confirm_send(env):
     sent, api, calls = env
-    eid = email_draft.draft("L1")
+    ids = email_draft.draft("L1")
+    assert len(ids) == 3
+    email_draft.show_menu(ids)
+    menu_text, menu_btn = sent[-1]
+    assert "подход 2" in menu_text and menu_btn[1][0]["callback_data"] == f"em:open:{ids[1]}"
+    eid = ids[0]
     email_draft.show(eid)
     assert api[0][0] == "sendMediaGroup" and api[0][1]["media"][0]["media"] == "https://img.example.com/1.jpg"
     text, buttons = sent[-1]

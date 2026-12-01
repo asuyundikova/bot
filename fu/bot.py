@@ -363,7 +363,8 @@ def on_text(msg):
         from . import email_draft
         e = email_draft.get(waiting[2])
         instr = "" if text == "-" else text
-        run_bg("Переписываю письмо", lambda: email_draft.show(email_draft.draft(e["lead_id"], instr)), lambda _r: None)
+        run_bg("Переписываю письма", lambda: email_draft.show_menu(email_draft.draft(e["lead_id"], instr)),
+               lambda _r: None)
     elif kind in ("cp_edit", "cp_more", "cp_alt"):
         from . import copilot
         d = copilot.get(waiting[2])
@@ -457,13 +458,15 @@ def on_callback(cq):
         lead_id = data[2:]
 
         def mk():
-            email_draft.show(email_draft.draft(lead_id))
-        tg.send("📧 Готовлю письмо по запросу лида, подбираю варианты и фото… (1–3 минуты)")
+            email_draft.show_menu(email_draft.draft(lead_id))
+        tg.send("📧 Готовлю три варианта письма по запросу лида, подбираю проекты и фото… (2–4 минуты)")
         run_bg("Письмо лиду", mk, lambda _r: None)
     elif kind == "em":
         from . import email_draft
         eid = int(ident)
-        if action == "send":
+        if action == "open":
+            email_draft.show(eid)
+        elif action == "send":
             run_bg("Показываю, как письмо уйдёт", lambda: email_draft.confirm(eid), lambda _r: None)
         elif action == "yes":
             run_bg("Отправляю письмо", lambda: email_draft.send(eid), lambda r: tg.send(tg.esc(r)))

@@ -81,7 +81,8 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
   active=true «запускай» / false «пауза». Кампания: по каждому агентству одно сообщение — самому тёплому знакомому
   агенту (по переписке), иначе админу группы; просим вернуть НОВЫЙ номер Аиды в группы. Карточки по одной в
   10, 12, 14, 16, 18 по Дубаю, с номером для звонка; отправляет сама Аида.
-- email_lead (lead_id, text = пожелания) — письмо лиду без WhatsApp: черновик с вариантами и фото, показ Аиде,
+- email_lead (lead_id, text = пожелания) — письмо лиду без WhatsApp: три готовых варианта, каждый открывается
+  целиком с фото,
   отправка из CRM только после её «Да, отправить». Найди lead_id через list_my_leads (search по имени).
 - remind (title, when, text = что сказать при возврате) — «напомни мне вернуться к этому»: в боте придёт
   сообщение с кнопкой «↩️ Вернуться к этому».
@@ -236,7 +237,7 @@ def apply(actions: list[dict]) -> None:
         elif t == "email_lead" and a.get("lead_id"):
             from . import email_draft
             tg.send(f"📧 Готовлю письмо для {tg.esc(a.get('client_name') or a['lead_id'])}…")
-            email_draft.show(email_draft.draft(a["lead_id"], a.get("text", "")))
+            email_draft.show_menu(email_draft.draft(a["lead_id"], a.get("text", "")))
         elif t == "remind":
             from datetime import datetime
             from zoneinfo import ZoneInfo
