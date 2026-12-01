@@ -52,6 +52,7 @@ def _chat_key(rec: dict) -> str:
     if rec.get("phone"):
         return rec["phone"]
     lid = rec.get("jid", "")
+    _ensure_tables()
     with db.conn() as c:
         row = c.execute("SELECT phone FROM wa_lid WHERE lid=?", (lid,)).fetchone()
     return row["phone"] if row and row["phone"] else "lid_" + lid.split("@")[0]
@@ -76,6 +77,7 @@ def _load_chat(key: str) -> list[dict]:
 
 
 def _name(phone: str) -> str:
+    _ensure_tables()
     with db.conn() as c:
         row = c.execute("SELECT name FROM wa_name WHERE phone=?", (phone,)).fetchone()
     return row["name"] if row else ""

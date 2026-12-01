@@ -448,25 +448,27 @@ def on_callback(cq):
             tg.send("Ок, не записываю")
     elif kind == "g":
         from . import regroup
-        phone = ident
-        row = regroup.get(phone)
-        if not row:
+        key = regroup._key_from_cb(ident)
+        t = regroup.get(key)
+        if not t:
             return
         if action == "send":
-            text, _ = regroup.card(row)
-            tg.edit(cq["message"]["message_id"], text + f"\n\n❓ <b>Отправить этот текст на +{tg.esc(phone)}?</b>",
-                    [[{"text": "Да, отправить", "callback_data": f"g:yes:{phone}"},
-                      {"text": "Отмена", "callback_data": f"g:no:{phone}"}]])
+            text, _ = regroup.card(t)
+            tg.edit(cq["message"]["message_id"], text + f"\n\n❓ <b>Отправить этот текст на +{tg.esc(t['phone'])}?</b>",
+                    [[{"text": "Да, отправить", "callback_data": f"g:yes:{key}"[:64]},
+                      {"text": "Отмена", "callback_data": f"g:no:{key}"[:64]}]])
         elif action == "yes":
-            regroup.queue_send(phone)
+            regroup.queue_send(key)
         elif action == "no":
-            regroup.update(phone, status="card")
+            regroup.update(key, status="card")
         elif action == "done":
-            regroup.update(phone, status="sent", sent_at=time.strftime("%Y-%m-%d %H:%M"))
+            regroup.update(key, status="sent", sent_at=time.strftime("%Y-%m-%d %H:%M"))
         elif action == "skip":
-            regroup.update(phone, status="skipped")
+            regroup.update(key, status="skipped")
         elif action == "del":
-            regroup.update(phone, status="removed")
+            regroup.update(key, status="removed")
+        elif action == "next":
+            run_bg("Ищу другого человека в агентстве", lambda: regroup.next_person(key), lambda _r: None)
     elif kind == "x":
         from . import copilot
         d = copilot.get(int(ident))
