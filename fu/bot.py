@@ -178,6 +178,7 @@ def cmd_wa_relink(_args):
     from . import wa_live
     auth = wa_live.wa_dir() / "auth"
     shutil.rmtree(auth, ignore_errors=True)
+    (wa_live.wa_dir() / "browser.json").unlink(missing_ok=True)  # новая привязка — вариант подберётся заново
     r = subprocess.run(["systemctl", "restart", "followup-wa"], capture_output=True, text=True)
     if r.returncode != 0:
         r = subprocess.run(["sudo", "-n", "systemctl", "restart", "followup-wa"], capture_output=True, text=True)

@@ -44,7 +44,8 @@ if ! git merge --ff-only -q "origin/$BRANCH" 2>/tmp/fu-deploy.err; then
   exit 1
 fi
 CHANGED="$(git diff --name-only "$LOCAL" HEAD)"
-INSTALL_QUIET=1 bash deploy/install.sh >/tmp/fu-deploy.log 2>&1
+WA_RESTART=0; echo "$CHANGED" | grep -q '^wa/' && WA_RESTART=1
+WA_RESTART=$WA_RESTART INSTALL_QUIET=1 bash deploy/install.sh >/tmp/fu-deploy.log 2>&1
 RC=$?
 SUBJ="$(git log -1 --format=%s)"
 if [ $RC -eq 0 ]; then

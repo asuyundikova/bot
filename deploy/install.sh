@@ -35,8 +35,12 @@ $SUDO systemctl daemon-reload
 TIMERS=$(cd deploy && ls followup-*.timer)
 $SUDO systemctl enable --now followup-bot.service $TIMERS
 if [ "$WA_ENABLED" = "1" ]; then
-  $SUDO systemctl enable followup-wa.service && $SUDO systemctl restart followup-wa.service
-  echo "WhatsApp-мост запущен — код привязки придёт в Telegram-бот"
+  $SUDO systemctl enable followup-wa.service
+  # перезапуск рвёт сессию WhatsApp — только если мост не работает или поменялся его код (WA_RESTART=1)
+  if [ "${WA_RESTART:-0}" = "1" ] || ! systemctl is-active --quiet followup-wa.service; then
+    $SUDO systemctl restart followup-wa.service
+    echo "WhatsApp-мост перезапущен"
+  fi
 fi
 $SUDO systemctl restart followup-bot.service
 if [ "${INSTALL_QUIET:-0}" != "1" ]; then

@@ -109,8 +109,17 @@ async function drainOutbox () {
 setInterval(() => { drainOutbox().catch(e => console.error('outbox', e.message)) }, 3000)
 
 let waVersion = null
+const BROWSER_FILE = path.join(DATA, 'browser.json')
+let regRetry = 0 // попытки переподключения привязанной сессии без сохранённого варианта
+function savedBrowser () {
+  try { return JSON.parse(fs.readFileSync(BROWSER_FILE, 'utf8')) } catch { return null }
+}
 function browserNow () {
-  const [os, name] = BROWSERS[Math.min(pairAttempts, BROWSERS.length - 1)]
+  // привязанная сессия должна представляться ТЕМ ЖЕ вариантом, которым её привязали, иначе WhatsApp рвёт (428)
+  const saved = savedBrowser()
+  if (saved) return saved
+  const idx = Math.max(pairAttempts, regRetry) % BROWSERS.length
+  const [os, name] = BROWSERS[idx]
   return (Browsers[os] || Browsers.macOS)(name || 'Desktop')
 }
 let firstStart = true
@@ -185,6 +194,8 @@ async function start () {
     if (connection === 'open') {
       retry = 0
       pairAttempts = 0
+      regRetry = 0
+      if (!savedBrowser()) fs.writeFileSync(BROWSER_FILE, JSON.stringify(browserNow())) // запомнили вариант привязки
       currentSock = sock
       emit({ t: 'status', state: 'open', ts: Math.floor(Date.now() / 1000) })
       await tg('✅ WhatsApp подключён. Читаю личные чаты; отправляю только то, что ты подтвердишь в боте.')
@@ -210,6 +221,7 @@ async function start () {
           process.exit(0)
         }
       }
+      if (state.creds.registered && !savedBrowser() && code === 428) regRetry++ // подбираем вариант привязки
       retry++
       const wait = code === DisconnectReason.restartRequired ? 1 : Math.min(300, 5 * 2 ** Math.min(retry, 6))
       if (retry === 5) await tg(`⚠️ WhatsApp-мост не может переподключиться (код ${code}${why ? ': ' + why : ''}), пробую дальше раз в ${wait} с.`)
