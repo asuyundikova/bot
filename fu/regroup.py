@@ -1,7 +1,8 @@
 """Возврат в группы агентств после блокировки старого номера.
 
-Источники людей: таблица Google (агентства, группы, админы), контакты телефона (.vcf: «Светлана agent Thrive State
-real estate»), любые списки (Excel/CSV/текст). По каждому АГЕНТСТВУ — одна карточка: самому тёплому знакомому агенту
+Источники: Excel Аиды — ЕЁ группы (только эти агентства идут в работу); общий справочник по ссылке (Google Таблица) —
+только чтобы найти недостающих админов и агентов; контакты телефона (.vcf: «Светлана agent Thrive State real estate»)
+— тёплые знакомые. По каждому агентству из Excel — одна карточка: самому тёплому знакомому агенту
 (по переписке WhatsApp), а если таких нет — админу группы. Карточки по одной в 10, 12, 14, 16, 18 по Дубаю, до 5 в день.
 Отправляет Аида: «✅ Отправить» → «Да» (через мост) или по ссылке WhatsApp; номер в карточке нажимается для звонка.
 Телефоны людей хранятся только на сервере (data/), в GitHub не попадают.
@@ -32,6 +33,12 @@ PEOPLE_SCHEMA = {"type": "object", "properties": {"people": {"type": "array", "i
                  "description": "admin — админ группы WhatsApp; agent — агент"},
         "group": {"type": "string", "description": "Название группы WhatsApp, если есть"}},
     "required": ["name", "phone", "agency", "role", "group"]}}}, "required": ["people"]}
+MY_GROUPS_SCHEMA = {"type": "object", "properties": {"groups": {"type": "array", "items": {
+    "type": "object", "properties": {
+        "group": {"type": "string", "description": "Название группы WhatsApp"},
+        "agency": {"type": "string", "description": "Агентство этой группы (из колонки или из названия группы)"},
+        "admin_name": {"type": "string"}, "admin_phone": {"type": "string"}},
+    "required": ["group", "agency", "admin_name", "admin_phone"]}}}, "required": ["groups"]}
 TONE_SCHEMA = {"type": "object", "properties": {
     "tone": {"type": "string", "enum": ["warm", "neutral", "cold", "conflict"]},
     "note": {"type": "string", "description": "Одна строка по-русски: какие были отношения и о чём говорили"}},
@@ -49,6 +56,8 @@ def _ensure():
             phone TEXT PRIMARY KEY, name TEXT, agency TEXT, agency_key TEXT, role TEXT, groups TEXT,
             sources TEXT, msgs INTEGER DEFAULT 0, their_msgs INTEGER DEFAULT 0, last_chat TEXT,
             tone TEXT, tone_note TEXT, warmth REAL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS rg_groups (
+            agency_key TEXT, agency TEXT, group_name TEXT, PRIMARY KEY (agency_key, group_name));
         CREATE TABLE IF NOT EXISTS rg_targets (
             agency_key TEXT PRIMARY KEY, agency TEXT, phone TEXT, reason TEXT, tried TEXT DEFAULT '[]',
             status TEXT DEFAULT 'todo', text TEXT, card_at TEXT, sent_at TEXT, tg_message_id INTEGER);
@@ -78,8 +87,35 @@ def match_agency(name: str, known: list[str]) -> str:
 
 
 def _known_keys() -> list[str]:
+    """Сначала агентства из «моих групп» — к ним притягиваются похожие написания из справочника и контактов."""
     with db.conn() as c:
-        return [r["agency_key"] for r in c.execute("SELECT DISTINCT agency_key FROM rg_people WHERE agency_key!=''")]
+        mine = [r["agency_key"] for r in c.execute("SELECT DISTINCT agency_key FROM rg_groups WHERE agency_key!=''")]
+        rest = [r["agency_key"] for r in c.execute("SELECT DISTINCT agency_key FROM rg_people WHERE agency_key!=''")]
+    return mine + [k for k in rest if k not in mine]
+
+
+def add_my_groups(groups: list[dict]) -> dict:
+    """Excel Аиды: группы, в которых она была. Только эти агентства идут в работу."""
+    _ensure()
+    known = _known_keys()
+    n = 0
+    admins = []
+    with db.conn() as c:
+        for g in groups:
+            if not (g.get("group") or g.get("agency")):
+                continue
+            key = match_agency(g.get("agency") or g.get("group"), known)
+            if key and key not in known:
+                known.append(key)
+            c.execute("INSERT OR IGNORE INTO rg_groups(agency_key, agency, group_name) VALUES(?,?,?)",
+                      (key, g.get("agency") or g.get("group"), (g.get("group") or "").strip()))
+            n += 1
+            if g.get("admin_phone"):
+                admins.append({"name": g.get("admin_name", ""), "phone": g["admin_phone"], "role": "admin",
+                               "agency": g.get("agency") or g.get("group"), "group": g.get("group", "")})
+    if admins:
+        add_people(admins, "my_groups")
+    return {"groups": n}
 
 
 def add_people(people: list[dict], source: str) -> dict:
@@ -195,24 +231,42 @@ def gsheet_csvs(url: str) -> list[str]:
     return out
 
 
-def import_source(path_or_url: str) -> dict:
-    """Файл (.vcf / Excel / CSV / текст) или ссылка на Google Таблицу -> люди по агентствам."""
+def _extract_my_groups(text: str) -> list[dict]:
+    out = []
+    lines = text.splitlines()
+    for i in range(0, len(lines), 400):
+        chunk = "\n".join(lines[i:i + 400])
+        if chunk.strip():
+            out += llm.ask_json("Это список групп WhatsApp агентств недвижимости, в которых состояла Аида. Для каждой "
+                                "группы: название, агентство (из колонки или из названия группы), админ и его телефон, "
+                                "если есть. Ничего не выдумывай.\n\n" + chunk, MY_GROUPS_SCHEMA).get("groups") or []
+    return out
+
+
+def import_source(path_or_url: str, kind: str = "") -> dict:
+    """kind: my_groups — Excel с группами Аиды (что возвращаем); directory — общий справочник (ссылка на таблицу:
+    только чтобы найти недостающие контакты); contacts — контакты телефона (.vcf). По умолчанию: ссылка — directory,
+    .vcf — contacts, другой файл — my_groups."""
     _ensure()
-    if path_or_url.startswith("http"):
-        people, source = [], "sheet"
-        for csv_text in gsheet_csvs(path_or_url):
-            people += _extract_people(csv_text)
+    is_url = path_or_url.startswith("http")
+    p = None if is_url else Path(path_or_url)
+    kind = kind or ("directory" if is_url else "contacts" if p.suffix.lower() == ".vcf" else "my_groups")
+    found = 0
+    if kind == "my_groups":
+        groups = _extract_my_groups("\n\n".join(gsheet_csvs(path_or_url)) if is_url else _file_text(p))
+        found = len(groups)
+        r = add_my_groups(groups)
     else:
-        p = Path(path_or_url)
-        if p.suffix.lower() == ".vcf":
-            people, source = parse_vcf(p.read_text(encoding="utf-8", errors="replace")), "contacts"
+        if kind == "contacts":
+            people = parse_vcf(p.read_text(encoding="utf-8", errors="replace"))
         else:
-            people, source = _extract_people(_file_text(p)), "list"
-    r = add_people(people, source)
+            texts = gsheet_csvs(path_or_url) if is_url else [_file_text(p)]
+            people = [x for t in texts for x in _extract_people(t)]
+        found = len(people)
+        r = add_people(people, kind)
     rescore()
     plan()
-    s = summary()
-    return {**r, "found": len(people), **s}
+    return {**r, "kind": kind, "found": found, **summary()}
 
 
 # совместимость со старым названием действия
@@ -260,8 +314,12 @@ def rescore(with_tone: bool = True, tone_top: int = 3) -> None:
         r["msgs"], r["their_msgs"], r["last_chat"] = _chat_stats(r["phone"])
         r["warmth"] = warmth(r["msgs"], r["their_msgs"], r["last_chat"], r.get("tone"))
         by_agency.setdefault(r["agency_key"], []).append(r)
+    with db.conn() as c:
+        mine = {r["agency_key"] for r in c.execute("SELECT DISTINCT agency_key FROM rg_groups")}
     if with_tone:
-        for people in by_agency.values():
+        for key, people in by_agency.items():
+            if key not in mine:
+                continue  # справочник: тон считаем только для нужных агентств
             for r in sorted(people, key=lambda x: x["warmth"], reverse=True)[:tone_top]:
                 if r["msgs"] >= 3 and not r.get("tone"):
                     chat = wa_live.to_chat(r["phone"])
@@ -311,8 +369,9 @@ def plan() -> None:
     """По каждому агентству — цель (если ещё не начата)."""
     _ensure()
     with db.conn() as c:
+        # в работу идут только агентства из Excel Аиды («мои группы»)
         keys = [(r["agency_key"], r["agency"]) for r in c.execute(
-            "SELECT agency_key, MAX(agency) agency FROM rg_people WHERE agency_key!='' GROUP BY agency_key")]
+            "SELECT agency_key, MAX(agency) agency FROM rg_groups WHERE agency_key!='' GROUP BY agency_key")]
         for key, agency in keys:
             t = c.execute("SELECT * FROM rg_targets WHERE agency_key=?", (key,)).fetchone()
             if t and t["status"] != "todo":
@@ -333,7 +392,12 @@ def summary() -> dict:
         warm = c.execute("SELECT count(*) FROM rg_targets WHERE reason LIKE 'тёплый%'").fetchone()[0]
         admin = c.execute("SELECT count(*) FROM rg_targets WHERE reason LIKE '%админу%'").fetchone()[0]
         people = c.execute("SELECT count(*) FROM rg_people").fetchone()[0]
-    return {"people": people, "agencies": agencies, "via_warm": warm, "via_admin": admin}
+        my = [r["agency"] for r in c.execute(
+            "SELECT MAX(agency) agency FROM rg_groups g WHERE NOT EXISTS "
+            "(SELECT 1 FROM rg_targets t WHERE t.agency_key=g.agency_key) GROUP BY agency_key")]
+        groups = c.execute("SELECT count(*) FROM rg_groups").fetchone()[0]
+    return {"people": people, "my_groups": groups, "agencies": agencies, "via_warm": warm, "via_admin": admin,
+            "no_contact": my}
 
 
 # ---------- карточки ----------
@@ -373,8 +437,8 @@ def write_text(t: dict) -> str:
     with db.conn() as c:
         recent = [r["text"] for r in c.execute(
             "SELECT text FROM rg_targets WHERE text IS NOT NULL ORDER BY card_at DESC LIMIT 8")]
-        groups = sorted({g for r in c.execute("SELECT groups FROM rg_people WHERE agency_key=?", (t["agency_key"],))
-                         for g in json.loads(r["groups"] or "[]")})
+        groups = sorted({r["group_name"] for r in c.execute(
+            "SELECT group_name FROM rg_groups WHERE agency_key=? AND group_name!=''", (t["agency_key"],))})
     warm = (t.get("reason") or "").startswith("тёплый")
     chat = ""
     if warm:

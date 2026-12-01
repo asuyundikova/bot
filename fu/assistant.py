@@ -41,6 +41,9 @@ SCHEMA = {
                                                     "set_pick_mode", "regroup_import", "regroup_settings"]},
                 "path": {"type": "string", "description": "regroup_import: путь к присланному файлу "
                                                           "(.vcf контактов, Excel, CSV, текст) или ссылка на Google Таблицу"},
+                "kind": {"type": "string", "enum": ["my_groups", "directory", "contacts"],
+                         "description": "regroup_import: my_groups — Excel с группами Аиды; directory — общий "
+                                        "справочник (ссылка на таблицу); contacts — контакты .vcf"},
                 "old_phone": {"type": "string"}, "lang": {"type": "string"},
                 "daily": {"type": "integer"}, "active": {"type": "boolean"},
                 "jobs": {"type": "array", "items": {"type": "string", "enum": JOB_NAMES}},
@@ -68,9 +71,10 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
 - run_jobs — задачи системы: all (всё по расписанию сразу), crm_sync, news, crm_watch, crm_evening, queue, report, demo (пример карточек);
 - analyze_client — помощник разберёт переписку клиента и пришлёт карточку с вариантами и готовым ответом (нужен phone);
 - crm_note / crm_status — запись в CRM; бот спросит подтверждение у Аиды кнопкой (нужен lead_id).
-- regroup_import (path = файл или ссылка на Google Таблицу) — люди по агентствам: таблица агентств/групп/админов,
-  контакты телефона (.vcf, имена вида «Светлана agent Thrive State real estate»), любые списки. Каждый новый
-  источник добавляется к уже загруженным. regroup_settings — старый номер Аиды, язык, сколько в день (5),
+- regroup_import (path = файл или ссылка на Google Таблицу, kind): my_groups — Excel со СВОИМИ группами Аиды (только
+  эти агентства идут в работу); directory — общий справочник со всеми контактами (ссылка на таблицу), из него берём
+  только недостающих админов/агентов; contacts — контакты телефона (.vcf, «Светлана agent Thrive State real estate»).
+  Источники добавляются друг к другу; порядок любой. regroup_settings — старый номер Аиды, язык, сколько в день (5),
   active=true «запускай» / false «пауза». Кампания: по каждому агентству одно сообщение — самому тёплому знакомому
   агенту (по переписке), иначе админу группы; просим вернуть НОВЫЙ номер Аиды в группы. Карточки по одной в
   10, 12, 14, 16, 18 по Дубаю, с номером для звонка; отправляет сама Аида.
@@ -204,10 +208,15 @@ def apply(actions: list[dict]) -> None:
             tg.send("🔀 Подбор: " + ("весь рынок" if a["pick_mode"] == "market" else "Samana"))
         elif t == "regroup_import" and a.get("path"):
             from . import regroup
-            r = regroup.import_source(a["path"])
+            r = regroup.import_source(a["path"], a.get("kind") or "")
             st = regroup.settings()
-            tg.send(f"👥 Загрузила: людей {r['found']} (новых {r['added']}). Всего агентств {r['agencies']}: "
-                    f"через тёплого знакомого {r['via_warm']}, через админа {r['via_admin']}."
+            what = {"my_groups": "твоих групп", "directory": "людей из справочника", "contacts": "контактов-агентов"}
+            miss = r.get("no_contact") or []
+            tg.send(f"👥 Загрузила {what.get(r['kind'], 'записей')}: {r['found']}. Твоих групп {r['my_groups']}, "
+                    f"агентств в работе {r['agencies']}: через тёплого знакомого {r['via_warm']}, через админа "
+                    f"{r['via_admin']}."
+                    + (f"\nНет ни одного контакта для: {tg.esc(', '.join(miss[:30]))}" if miss else "")
+                    + ("" if r["my_groups"] else "\nПришли Excel со СВОИМИ группами — по нему выберу, кому писать.")
                     + ("" if st.get("old_phone") else "\nСкажи свой СТАРЫЙ номер — он нужен в тексте.")
                     + ("" if st.get("active") else "\nСкажи «запускай», и я начну: 5 сообщений в день, по одному в "
                                                     "10, 12, 14, 16 и 18 часов."))

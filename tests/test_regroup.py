@@ -38,6 +38,23 @@ SHEET = [
 ]
 
 
+MY_GROUPS = [  # Excel Аиды: её группы
+    {"group": "Thrive Agents OG", "agency": "Thrive State", "admin_name": "", "admin_phone": ""},
+    {"group": "A&A Off-plan", "agency": "Allsopp & Allsopp", "admin_name": "", "admin_phone": ""},
+    {"group": "Driven Leads", "agency": "Driven Properties", "admin_name": "", "admin_phone": ""},
+]
+
+
+def load(tmp_path, *kinds):
+    """my_groups (Excel), directory (ссылка/справочник), contacts (.vcf) — в любом порядке."""
+    out = None
+    for k in kinds:
+        f = tmp_path / {"my_groups": "groups.xlsx.txt", "directory": "dir.csv", "contacts": "c.vcf"}[k]
+        f.write_text(VCF if k == "contacts" else "x", encoding="utf-8")
+        out = regroup.import_source(str(f), k)
+    return out
+
+
 @pytest.fixture
 def env(tmp_cfg, monkeypatch):
     sent = []
@@ -46,6 +63,8 @@ def env(tmp_cfg, monkeypatch):
     texts = iter(f"Hi! It's Aida, text {i}." for i in range(100))
 
     def fake(prompt, schema, **kw):
+        if "groups" in schema["properties"]:
+            return {"groups": MY_GROUPS}
         if "people" in schema["properties"]:
             return {"people": SHEET}
         if "tone" in schema["properties"]:
@@ -79,28 +98,23 @@ def test_agency_matching():
     assert regroup.match_agency("Allsopp & Allsopp Real Estate", ["allsopp allsopp"]) == "allsopp allsopp"
 
 
-def test_warm_agent_first_then_admin(env, tmp_cfg, tmp_path):
+def test_only_my_groups_directory_fills_contacts(env, tmp_cfg, tmp_path):
     chat(tmp_cfg, "971501110001", n_theirs=12, n_mine=10)   # Светлана — тёплая
     chat(tmp_cfg, "971501110003", n_theirs=0, n_mine=4)     # Kate — писала только Аида
-    sheet = tmp_path / "sheet.csv"
-    sheet.write_text("agency,admin,phone\n...", encoding="utf-8")
-    regroup.import_source(str(sheet))
-    vcf = tmp_path / "contacts.vcf"
-    vcf.write_text(VCF, encoding="utf-8")
-    r = regroup.import_source(str(vcf))
-    assert r["agencies"] == 3 and r["via_warm"] == 1 and r["via_admin"] == 2
+    r = load(tmp_path, "directory", "contacts")
+    assert r["agencies"] == 0 and r["my_groups"] == 0        # без Excel никому не пишем
+    r = load(tmp_path, "my_groups")
+    assert r["my_groups"] == 3 and r["agencies"] == 2 and r["via_warm"] == 1 and r["via_admin"] == 1
+    assert r["no_contact"] == ["Driven Properties"]           # нет ни в справочнике, ни в контактах
+    assert regroup.get("haus haus") is None                   # есть только в справочнике — не в работе
     thrive = regroup.get("thrive state")
-    assert thrive["phone"] == "971501110001" and "тёплый контакт" in thrive["reason"]
-    assert "обсуждали сделку" in thrive["reason"]
-    assert regroup.get("allsopp allsopp")["phone"] == "971509990002"  # Omar без переписки -> админ
-    assert regroup.get("haus haus")["phone"] == "971509990003"
+    assert thrive["phone"] == "971501110001" and "обсуждали сделку" in thrive["reason"]
+    assert regroup.get("allsopp allsopp")["phone"] == "971509990002"  # админ из справочника
 
 
 def test_card_has_call_number_and_buttons(env, tmp_cfg, tmp_path):
     chat(tmp_cfg, "971501110001", 12, 10)
-    vcf = tmp_path / "c.vcf"
-    vcf.write_text(VCF, encoding="utf-8")
-    regroup.import_source(str(vcf))
+    load(tmp_path, "my_groups", "contacts", "directory")
     regroup.set_settings(active=True, old_phone="+971 52 000 0000")
     assert regroup.tick(datetime(2026, 12, 1, 9, 0, tzinfo=DXB)) is None
     key = regroup.tick(datetime(2026, 12, 1, 10, 0, tzinfo=DXB))
@@ -111,18 +125,21 @@ def test_card_has_call_number_and_buttons(env, tmp_cfg, tmp_path):
     assert "https://wa.me/971" in flat and "g:next:thrive state" in flat and "g:done:thrive state" in flat
 
 
+def test_text_names_my_groups(env, tmp_cfg, tmp_path, monkeypatch):
+    load(tmp_path, "my_groups", "directory")
+    seen = {}
+    monkeypatch.setattr(llm, "ask_json", lambda p, s, **k: seen.setdefault("p", p) and {"text": "ok"})
+    regroup.write_text(regroup.get("thrive state"))
+    assert "Thrive Agents OG" in seen["p"]
+
+
 def test_next_person_and_reply(env, tmp_cfg, tmp_path, monkeypatch):
     chat(tmp_cfg, "971501110001", 12, 10)
-    vcf = tmp_path / "c.vcf"
-    vcf.write_text(VCF, encoding="utf-8")
-    regroup.import_source(str(vcf))
-    sheet = tmp_path / "s.txt"
-    sheet.write_text("x", encoding="utf-8")
-    regroup.import_source(str(sheet))
+    load(tmp_path, "my_groups", "contacts", "directory")
     regroup.set_settings(active=True)
     regroup.tick(datetime(2026, 12, 1, 12, 0, tzinfo=DXB))
     t = regroup.next_person("thrive state")
-    assert t["phone"] == "971509990001" and "админу" in t["reason"]  # следующий — админ
+    assert t["phone"] == "971509990001" and "админу" in t["reason"]  # следующий — админ из справочника
     monkeypatch.setattr(tmp_cfg, "wa_send", True)
     regroup.queue_send("thrive state")
     rec = json.loads((tmp_cfg.data_dir / "wa" / "outbox.jsonl").read_text(encoding="utf-8"))
@@ -140,11 +157,10 @@ def test_next_person_and_reply(env, tmp_cfg, tmp_path, monkeypatch):
 
 def test_conflict_contact_never_chosen(env, tmp_cfg, monkeypatch, tmp_path):
     chat(tmp_cfg, "971501110001", 12, 10)
+    real = llm.ask_json
     monkeypatch.setattr(llm, "ask_json", lambda p, s, **k: {"tone": "conflict", "note": "ругались"}
-                        if "tone" in s["properties"] else {"people": SHEET})
-    vcf = tmp_path / "c.vcf"
-    vcf.write_text(VCF, encoding="utf-8")
-    regroup.import_source(str(vcf))
+                        if "tone" in s["properties"] else real(p, s, **k))
+    load(tmp_path, "my_groups", "contacts", "directory")
     assert regroup.get("thrive state")["phone"] != "971501110001"
 
 
