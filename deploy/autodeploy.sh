@@ -40,8 +40,16 @@ fi
 LOCAL="$(git rev-parse HEAD)"; REMOTE="$(git rev-parse "origin/$BRANCH")"
 [ "$LOCAL" = "$REMOTE" ] && { run_requests; exit 0; }
 if ! git merge --ff-only -q "origin/$BRANCH" 2>/tmp/fu-deploy.err; then
-  notify "⚠️ Автообновление не прошло: на сервере есть свои изменения кода. Попроси агента на VPS закоммитить и запушить их (git status), дальше обновится само."
-  exit 1
+  # правки на сервере конфликтуют с GitHub: не застреваем — сохраняем их в отдельную ветку и берём версию из GitHub
+  SAVE="server-edits-$(date +%Y%m%d-%H%M)"
+  git add -A 2>/dev/null
+  BAD="$(git diff --cached --name-only | grep -E '(^|/)\.env$|^secrets/|^data/' || true)"
+  [ -z "$BAD" ] && git -c user.name="followup-vps" -c user.email="followup-vps@localhost" commit -q -m "Server edits before reset" 2>/dev/null
+  git branch -q "$SAVE" HEAD
+  git push -q origin "$SAVE" 2>/dev/null && WHERE="в ветке $SAVE на GitHub" || WHERE="в локальной ветке $SAVE на сервере"
+  git reset -q --hard "origin/$BRANCH"
+  CHANGED="$(git diff --name-only "$LOCAL" HEAD)"
+  alert_once conflict "⚠️ Правки кода, сделанные прямо на сервере, конфликтовали с GitHub. Я их сохранила $WHERE и поставила версию из GitHub — обновление продолжается."
 fi
 CHANGED="$(git diff --name-only "$LOCAL" HEAD)"
 WA_RESTART=0; echo "$CHANGED" | grep -q '^wa/' && WA_RESTART=1

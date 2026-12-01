@@ -445,7 +445,12 @@ def on_callback(cq):
     elif kind == "p":
         from . import approve_mcp
         res = approve_mcp.answer(int(ident), action)
-        tg.edit(cq["message"]["message_id"], cq["message"].get("text", "")[:3500] + f"\n\n{res}")
+        try:  # текст карточки приходит без разметки — правим только кнопки и отвечаем отдельной строкой
+            tg.api("editMessageReplyMarkup", chat_id=chat_id, message_id=cq["message"]["message_id"],
+                   reply_markup={"inline_keyboard": []})
+        except Exception:
+            pass
+        tg.send(res)
     elif kind == "a":
         from . import assistant
         n = int(ident)
