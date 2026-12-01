@@ -17,9 +17,11 @@ from .config import CFG
 
 log = logging.getLogger(__name__)
 
-READ_TOOLS = {"my_pipeline", "list_my_leads", "get_lead", "list_my_follow_ups", "list_email_templates"}
-WRITE_TOOLS = {"add_note", "set_status"}  # то, что бот умеет делать по кнопке
-NEVER_TOOLS = {"delete_lead", "reassign_lead", "send_email", "preview_email", "send_to_page", "set_score",
+READ_TOOLS = {"my_pipeline", "list_my_leads", "get_lead", "list_my_follow_ups", "list_email_templates",
+              "preview_email"}  # preview_email ничего не отправляет
+# только по кнопке Аиды (агентам Claude эти инструменты запрещены): заметка, статус, письмо после «Да, отправить»
+WRITE_TOOLS = {"add_note", "set_status", "send_email"}
+NEVER_TOOLS = {"delete_lead", "reassign_lead", "send_to_page", "set_score",
                "update_lead_details", "schedule_follow_up", "update_follow_up"}
 
 STATUSES = ["New Lead", "No Answer", "Responding", "Good Lead", "Meeting Booked", "Closed", "Bought with Other",

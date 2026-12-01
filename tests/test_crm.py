@@ -83,9 +83,9 @@ def test_extract_and_permissions(fake):
     assert "mcp__westcore__send_email" in disallowed and "mcp__westcore__delete_lead" in disallowed
     assert "mcp__westcore__my_pipeline" not in disallowed
     with pytest.raises(crm.CRMError):
-        crm.call("send_email", {})
-    with pytest.raises(crm.CRMError):
         crm.call("delete_lead", {})
+    with pytest.raises(crm.CRMError):
+        crm.call("reassign_lead", {})
 
 
 def test_error_result_raises():

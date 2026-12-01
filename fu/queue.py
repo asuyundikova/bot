@@ -125,7 +125,8 @@ def card_buttons(card: dict) -> list[list[dict]]:
 
 def crm_buttons(lead_id: str, stage: str = "") -> list[list[dict]]:
     """Кнопки записи в CRM. Нажатие = согласие Аиды на это действие по этому лиду."""
-    b = [[{"text": "📝 Заметку в CRM", "callback_data": f"n:{lead_id}"}]]
+    b = [[{"text": "📝 Заметку в CRM", "callback_data": f"n:{lead_id}"},
+          {"text": "📧 Письмо", "callback_data": f"e:{lead_id}"}]]
     if stage == "stop":
         b.append([{"text": "CRM: Not Interested", "callback_data": f"s:ni:{lead_id}"}])
     else:

@@ -140,6 +140,16 @@ def _wave(n):
     return run
 
 
+def _park_regroup():
+    from . import reminders
+    r = reminders.add(
+        "Вернуться в группы агентств (Excel с моими группами, справочник по ссылке, контакты .vcf, старый номер)",
+        "Возвращаемся к задаче «вернуться в группы агентств». Скажи коротко: что уже загружено (regroup: мои группы, "
+        "справочник, контакты), чего не хватает, и что мне прислать или сказать, чтобы запустить. Проверь данные сам "
+        "(python -m fu ... или файлы data/), без вопросов о технике.")
+    return f"Напоминание про группы поставлено на {r['at'][:16].replace('T', ' ')}"
+
+
 JOBS = {
     "crm_sync": ("Обновить список из CRM", _crm_sync, lambda: CFG.crm_enabled),
     "news": ("Собрать новости", _news, lambda: True),
@@ -150,6 +160,7 @@ JOBS = {
     "demo": ("Примеры карточек", _demo, lambda: True),
     "acceptance": ("Приёмочные тесты аналитика", _acceptance, lambda: True),
     "find_exports": ("Поиск выгрузки ChatGPT", _find_exports, lambda: True),
+    "park_regroup": ("Напоминание: группы агентств", _park_regroup, lambda: True),
     "kb_wave1": ("База знаний: волна 1", _wave(1), lambda: True),
     "kb_wave2": ("База знаний: волна 2", _wave(2), lambda: True),
     "kb_wave3": ("База знаний: волна 3", _wave(3), lambda: True),

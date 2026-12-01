@@ -358,6 +358,11 @@ def on_text(msg):
             queue.post_card(card, row)
             return None
         run_bg("Переписываю", job, lambda _r: None)
+    elif kind == "em_redo":
+        from . import email_draft
+        e = email_draft.get(waiting[2])
+        instr = "" if text == "-" else text
+        run_bg("Переписываю письмо", lambda: email_draft.show(email_draft.draft(e["lead_id"], instr)), lambda _r: None)
     elif kind in ("cp_edit", "cp_more", "cp_alt"):
         from . import copilot
         d = copilot.get(waiting[2])
@@ -446,6 +451,31 @@ def on_callback(cq):
             run_bg("Пишу в CRM", lambda: assistant.confirm(n), lambda r: tg.send(r))
         else:
             tg.send("Ок, не записываю")
+    elif data.startswith("e:"):  # письмо лиду (нет WhatsApp)
+        from . import email_draft
+        lead_id = data[2:]
+
+        def mk():
+            email_draft.show(email_draft.draft(lead_id))
+        tg.send("📧 Готовлю письмо по запросу лида, подбираю варианты и фото… (1–3 минуты)")
+        run_bg("Письмо лиду", mk, lambda _r: None)
+    elif kind == "em":
+        from . import email_draft
+        eid = int(ident)
+        if action == "send":
+            run_bg("Показываю, как письмо уйдёт", lambda: email_draft.confirm(eid), lambda _r: None)
+        elif action == "yes":
+            run_bg("Отправляю письмо", lambda: email_draft.send(eid), lambda r: tg.send(tg.esc(r)))
+        elif action == "no":
+            tg.send("Ок, не отправляю. Черновик остался выше.")
+        elif action in ("edit", "regen"):
+            pending_input[chat_id] = ("em_redo", 0, eid)
+            tg.send("Что поменять в письме? (короче, другой тон, другие проекты, на русском…) Или «-» — просто другой вариант.")
+    elif kind == "rm":
+        from . import assistant, reminders
+        prompt = reminders.act(int(ident), action)
+        if prompt:
+            assistant.handle(prompt)
     elif kind == "g":
         from . import regroup
         key = regroup._key_from_cb(ident)
@@ -573,8 +603,9 @@ def wa_loop():
         try:
             wa_live.ingest()
             copilot.tick()
-            from . import regroup
+            from . import regroup, reminders
             regroup.tick()
+            reminders.tick()
         except Exception:
             log.error("wa ingest: %s", traceback.format_exc())
         time.sleep(20)
