@@ -249,7 +249,7 @@ def run_and_post(key: str, mode: str = "reply", extra: str = "", lead: dict | No
             post(d)
         except Exception as e:
             log.exception("copilot")
-            tg.send(f"❌ Помощник не смог разобрать чат +{tg.esc(key)}: {tg.esc(str(e))[:300]}")
+            tg.system(f"copilot failed for {key}: {str(e)[:300]}")
 
 
 def start_bg(key: str, mode: str = "reply", extra: str = "", lead: dict | None = None) -> None:

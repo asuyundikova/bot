@@ -102,3 +102,18 @@ def send_photos(paths: list, caption: str = "", chat_id: int | None = None):
     if not data.get("ok"):
         raise RuntimeError(f"telegram sendMediaGroup: {data.get('description')}")
     return data["result"]
+
+
+def system(text: str) -> None:
+    """Служебное сообщение — НЕ в чат Аиды (там только карточки и ответы на её просьбы), а в журнал сервера.
+    Журнал попадает в отчёт vps-status, его читает Claude."""
+    import datetime
+
+    from .config import CFG as _C
+    try:
+        _C.data_dir.mkdir(parents=True, exist_ok=True)
+        with (_C.data_dir / "system.log").open("a", encoding="utf-8") as f:
+            f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M} {text.replace(chr(10), ' | ')}\n")
+    except OSError:
+        pass
+    log.info("system: %s", text)

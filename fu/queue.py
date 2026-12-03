@@ -190,8 +190,7 @@ def build(limit: int | None = None, send: bool = True, today: date | None = None
     batch = datetime.now().strftime("%Y-W%W")
     texts, made, errors = [], [], []
     if send and chosen:
-        tg.send(f"🗂 <b>Follow-up на неделю {batch}</b>: {len(chosen)} чел.\n"
-                "Отправляй по 3–5 в час, не все подряд. После отправки жми «✅ Отправила»." + sync_info)
+        tg.system(f"queue {batch}: {len(chosen)} cards" + sync_info)
     for row in chosen:
         try:
             res = write_message(row, texts)
@@ -209,9 +208,9 @@ def build(limit: int | None = None, send: bool = True, today: date | None = None
             post_card(card, row)
         made.append(card)
     if send and errors:
-        tg.send("⚠️ Не получилось написать: " + tg.esc("; ".join(errors))[:3500])
+        tg.system("queue errors: " + "; ".join(errors)[:1500])
     if send and not chosen:
-        tg.send("🗂 На этой неделе писать некому: все или недавно на связи, или не проверены. /review — проверить список.")
+        tg.system("queue: nobody eligible this week")
     return {"batch": batch, "cards": len(made), "errors": errors, "eligible_total": len(chosen)}
 
 

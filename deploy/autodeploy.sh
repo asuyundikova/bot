@@ -11,12 +11,8 @@ if ! git diff --quiet || ! git diff --cached --quiet || [ -n "$(git log "origin/
   bash deploy/backup.sh >/dev/null 2>&1 || true
 fi
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
-notify() { .venv/bin/python - "$1" <<'PY' 2>/dev/null || true
-import sys
-from fu import tg
-tg.send(sys.argv[1])
-PY
-}
+notify() {  # служебное — в журнал сервера (отчёт), не в чат Аиды
+  .venv/bin/python -c "import sys; from fu import tg; tg.system(sys.argv[1])" "$1" 2>/dev/null || true; }
 # не чаще раза в 6 часов про одну и ту же поломку
 alert_once() { local f="$DIR/data/.alert-$1"; mkdir -p "$DIR/data"
   if [ ! -f "$f" ] || [ $(( $(date +%s) - $(stat -c %Y "$f") )) -gt 21600 ]; then touch "$f"; notify "$2"; fi; }
@@ -30,8 +26,8 @@ run_requests() {  # deploy/run-now.txt: «<id> <задачи...>» — выпо�
   # отдельной службой: долгие задачи (база знаний — часы) не обрываются вместе с автообновлением
   systemd-run --quiet --collect --unit "fu-run-$(echo "$id" | tr -c 'a-zA-Z0-9-' '-' | cut -c1-40)" \
     --working-directory="$DIR" --setenv=HOME="$HOME" --setenv=PATH="$PATH" \
-    "$DIR/.venv/bin/python" -m fu jobs $jobs --notify >/tmp/fu-run-now.log 2>&1 \
-    || .venv/bin/python -m fu jobs $jobs --notify >>/tmp/fu-run-now.log 2>&1 || true
+    "$DIR/.venv/bin/python" -m fu jobs $jobs >/tmp/fu-run-now.log 2>&1 \
+    || .venv/bin/python -m fu jobs $jobs >>/tmp/fu-run-now.log 2>&1 || true
 }
 if ! git fetch -q origin "$BRANCH" 2>/tmp/fu-fetch.err; then
   alert_once fetch "⚠️ Автообновление: не могу скачать код с GitHub ($(tail -1 /tmp/fu-fetch.err | cut -c1-150)). Попроси агента на VPS настроить доступ git для фоновых служб."
@@ -39,6 +35,12 @@ if ! git fetch -q origin "$BRANCH" 2>/tmp/fu-fetch.err; then
 fi
 LOCAL="$(git rev-parse HEAD)"; REMOTE="$(git rev-parse "origin/$BRANCH")"
 [ "$LOCAL" = "$REMOTE" ] && { run_requests; exit 0; }
+# на сервере есть свои коммиты, а нового из GitHub нет: тихо пробуем отправить их (резервная копия) и всё
+if git merge-base --is-ancestor "$REMOTE" "$LOCAL"; then
+  bash deploy/backup.sh >/dev/null 2>&1 || true
+  run_requests
+  exit 0
+fi
 if ! git merge --ff-only -q "origin/$BRANCH" 2>/tmp/fu-deploy.err; then
   # правки на сервере конфликтуют с GitHub: не застреваем — сохраняем их в отдельную ветку и берём версию из GitHub
   SAVE="server-edits-$(date +%Y%m%d-%H%M)"

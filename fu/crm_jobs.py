@@ -47,10 +47,9 @@ def evening() -> dict:
     except Exception:
         missed = []
     if not stale and not missed:
-        tg.send("🌙 CRM: все свежие лиды со статусом, пропущенных follow-up нет 👍")
+        tg.system("crm evening: nothing to report")
         return {"stale": 0, "missed": 0}
-    tg.send(f"🌙 <b>CRM на вечер</b>: без статуса {len(stale)}, пропущенных follow-up {len(missed)}.\n"
-            "Нажми статус под карточкой — он запишется в CRM.")
+    tg.system(f"crm evening: stale {len(stale)}, missed {len(missed)}")
     for lead in stale[:10]:
         text, btn = lead_card(lead, "⏳ Статус не обновлён")
         tg.send(text, btn)

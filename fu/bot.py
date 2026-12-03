@@ -46,7 +46,10 @@ def run_bg(title: str, fn, done):
 
     def worker():
         try:
-            tg.send(f"⏳ {title}…")
+            try:
+                tg.api("sendChatAction", chat_id=CFG.tg_owner_id, action="typing")  # без лишних сообщений
+            except Exception:
+                pass
             done(fn())
         except Exception as e:
             log.exception(title)
@@ -648,7 +651,7 @@ def main():
             except Exception:
                 log.error(traceback.format_exc())
                 try:
-                    tg.send("❌ Ошибка, подробности в журнале: journalctl -u followup-bot")
+                    tg.system("bot error, see journalctl -u followup-bot")
                 except Exception:
                     pass
 

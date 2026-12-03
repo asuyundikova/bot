@@ -556,7 +556,7 @@ def tick(now: datetime | None = None) -> str | None:
     if not nxt:
         if not db.kv_get("regroup_done_noted"):
             db.kv_set("regroup_done_noted", 1)
-            tg.send("👥 По всем агентствам из списка карточки уже были. Пришли новый список, если появятся ещё.")
+            tg.system("regroup: all agencies done")
         return None
     post_card(nxt["agency_key"], f"{now:%Y-%m-%d %H:%M}")
     return nxt["agency_key"]

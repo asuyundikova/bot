@@ -50,7 +50,7 @@ def test_full_cycle(tmp_cfg, monkeypatch):
     store.update("971509998877", checked="yes", status="active")
     out = queue.build()
     assert out["cards"] == 1
-    card_text, buttons = sent[1]
+    card_text, buttons = sent[0]  # служебного заголовка в чате больше нет
     assert "Олег" in card_text and buttons[0][0]["url"].startswith("https://wa.me/971509998877?text=")
     card = queue.get_card(1)
     assert card["news_id"] == ""  # выдуманный id новости отброшен

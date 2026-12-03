@@ -17,7 +17,7 @@ if ! git push -q -f origin vps-status 2>/tmp/fu-report.err; then
   F="$DIR/data/.alert-report"; mkdir -p "$DIR/data"
   if [ ! -f "$F" ] || [ $(( $(date +%s) - $(stat -c %Y "$F") )) -gt 21600 ]; then
     touch "$F"
-    cd "$DIR" && .venv/bin/python -c "import sys; from fu import tg; tg.send(sys.argv[1])" \
+    cd "$DIR" && .venv/bin/python -c "import sys; from fu import tg; tg.system(sys.argv[1])" \
       "⚠️ Отчёт о состоянии не уходит в GitHub ($(tail -1 /tmp/fu-report.err | cut -c1-150)). Нужен доступ git на запись для фоновых служб." || true
   fi
 fi

@@ -80,16 +80,27 @@ def draft(lead_id: str, instruction: str = "") -> list[int]:
 
 
 def show_menu(ids: list[int]) -> None:
-    """Три варианта списком: подход и тема; кнопка открывает письмо целиком с фото."""
+    """Три кнопки «Вариант 1/2/3»: каждая открывает письмо целиком с картинками во всплывающем окне Telegram
+    (Instant View). Под ними — «Отправить вариант N» (дальше показ с подписью и «Да, отправить»)."""
+    from . import telegraph
+
     rows, lines = [], []
+    open_row = []
     for n, eid in enumerate(ids, 1):
         e = get(eid)
         lines.append(f"<b>{n}.</b> {tg.esc(e.get('angle') or '')}\n   <i>{tg.esc(e['subject'])}</i>")
-        rows.append([{"text": f"📧 Открыть вариант {n}", "callback_data": f"em:open:{eid}"}])
-    first = get(ids[0])
+        try:
+            url = telegraph.page(e["subject"], e["message"], json.loads(e["images"] or "[]"))
+            open_row.append({"text": f"📧 Вариант {n}", "url": url})
+        except Exception as ex:  # нет Telegraph — откроем письмо сообщением в чате
+            log.warning("telegraph: %s", ex)
+            open_row.append({"text": f"📧 Вариант {n}", "callback_data": f"em:open:{eid}"})
+    rows.append(open_row)
+    rows.append([{"text": f"✅ Отправить {n}", "callback_data": f"em:send:{eid}"} for n, eid in enumerate(ids, 1)])
     rows.append([{"text": "🔄 Три новых варианта", "callback_data": f"em:regen:{ids[0]}"}])
-    tg.send(f"📧 <b>Три письма для {tg.esc(first['name'])}</b> &lt;{tg.esc(first['email'])}&gt;\n\n"
-            + "\n\n".join(lines) + "\n\nОткрой любой — покажу целиком с фото.", rows)
+    first = get(ids[0])
+    tg.send(f"📧 <b>Письмо для {tg.esc(first['name'])}</b> — три варианта:\n\n" + "\n\n".join(lines)
+            + "\n\nНажми «Вариант N» — письмо откроется целиком с картинками. Понравилось — «Отправить N».", rows)
 
 
 def get(eid: int) -> dict | None:

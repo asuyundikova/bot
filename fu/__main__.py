@@ -68,7 +68,7 @@ def main(argv=None):
         res = news.collect()
         print(json.dumps(res, ensure_ascii=False, indent=2))
         if res["errors"]:
-            tg.send("⚠️ Новости: " + tg.esc("; ".join(res["errors"]))[:1500])
+            tg.system("news errors: " + "; ".join(res["errors"])[:1500])
     elif a.cmd == "sources":
         from . import news
         for r in news.check_sources():
@@ -78,7 +78,7 @@ def main(argv=None):
         res = jobs.run(a.names)
         print("\n".join(res))
         if a.notify:
-            tg.send("🛠 Задачи по заявке:\n" + tg.esc("\n".join(res)))
+            tg.system("jobs: " + " | ".join(res))
     elif a.cmd == "status":
         from .status import build
         print(build(), end="")

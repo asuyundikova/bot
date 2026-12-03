@@ -4,7 +4,7 @@
 set -uo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
-notify() { .venv/bin/python -c "import sys; from fu import tg; tg.send(sys.argv[1])" "$1" 2>/dev/null || true; }
+notify() { .venv/bin/python -c "import sys; from fu import tg; tg.system(sys.argv[1])" "$1" 2>/dev/null || true; }
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 git add -A
 BAD="$(git diff --cached --name-only | grep -E '(^|/)\.env$|^secrets/|^data/|\.pem$|\.key$|google-sa.*\.json$|(^|/)auth/|creds\.json$' || true)"
@@ -23,5 +23,8 @@ if ! git merge-base --is-ancestor "origin/$BRANCH" HEAD; then
     || { git merge --abort 2>/dev/null; notify "⚠️ Резервная копия: конфликт с GitHub, нужен ручной разбор (git status)."; exit 1; }
 fi
 [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$BRANCH")" ] && exit 0
-git push -q origin "$BRANCH" && notify "💾 Резервная копия кода отправлена в GitHub ($(git rev-parse --short HEAD))." \
-  || notify "⚠️ Резервная копия: push в GitHub не прошёл."
+if git push -q origin "$BRANCH" 2>/tmp/fu-backup-push.err; then
+  notify "backup: pushed $(git rev-parse --short HEAD)"
+else
+  notify "backup: push failed: $(tail -2 /tmp/fu-backup-push.err | tr '\n' ' ' | cut -c1-300)"
+fi

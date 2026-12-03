@@ -80,6 +80,10 @@ def build() -> str:
                  "--no-pager"])
     lines += ["", "## Предупреждения и ошибки за 2 часа (номера, почта и тексты скрыты)", "```",
               mask(errs)[-6000:] or "нет", "```"]
+    syslog = CFG.data_dir / "system.log"
+    if syslog.exists():
+        tail = syslog.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]
+        lines += ["", "## Служебный журнал (последние 40 записей)", "```", mask("\n".join(tail)), "```"]
     if CFG.wa_enabled:  # журнал моста — его выход «успешный», поэтому в падения он не попадает
         wa_log = _run(["journalctl", "-u", "followup-wa", "-n", "20", "-o", "cat", "--no-pager"])
         lines += ["", "### followup-wa: последние строки", "```", mask(wa_log)[-2500:] or "пусто", "```"]

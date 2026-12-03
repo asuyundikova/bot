@@ -1,5 +1,5 @@
 // WhatsApp-мост: связанное устройство (как WhatsApp на компьютере). Читает личные чаты.
-// v2: привязанная сессия подключается сохранённым вариантом (data/wa/browser.json)
+// v3: служебные сообщения — в data/system.log; в Telegram только код/QR привязки
 // Отправляет ТОЛЬКО то, что Аида подтвердила двумя нажатиями в Telegram (data/wa/outbox.jsonl), с лимитами.
 // Не ставит «прочитано», не показывает «в сети», не трогает группы, не делает рассылок.
 // Пишет сообщения и историю в data/wa/events.jsonl — их забирает Python (fu/wa_live.py).
@@ -33,6 +33,10 @@ function loadEnv (file) {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/)
     if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '')
   }
+}
+
+function syslog (text) {  // служебное — в журнал сервера, не в чат Аиды
+  try { fs.appendFileSync(path.join(ROOT, 'data', 'system.log'), `${new Date().toISOString().slice(0, 16).replace('T', ' ')} wa: ${text.replace(/\n/g, ' | ')}\n`) } catch {}
 }
 
 function emit (rec) {
@@ -168,7 +172,7 @@ async function start () {
     if (qr && !state.creds.registered && !pairingAsked) {
       pairingAsked = true
       if (!PHONE && PAIR_MODE !== 'qr') {
-        await tg('⚠️ WhatsApp-мост: впиши свой номер в .env как FU_WA_PHONE (цифрами, с кодом страны) и перезапусти мост.')
+        syslog('⚠️ WhatsApp-мост: впиши свой номер в .env как FU_WA_PHONE (цифрами, с кодом страны) и перезапусти мост.')
         process.exit(0)
       }
       let sentCode = false
@@ -181,7 +185,7 @@ async function start () {
             'На телефоне: WhatsApp Business → Настройки → Связанные устройства → Привязка устройства → ' +
             '«Привязать по номеру телефона» → введи код. Действует ~1 минуту.')
         } catch (e) {
-          await tg('⚠️ Код привязки не получился (' + e.message + '), присылаю QR.')
+          syslog('⚠️ Код привязки не получился (' + e.message + '), присылаю QR.')
         }
       }
       if (!sentCode) {
@@ -189,7 +193,7 @@ async function start () {
           const png = await QRCode.toBuffer(qr, { width: 512, margin: 2 })
           await tgPhoto(png, '🔗 Привязка WhatsApp: на телефоне WhatsApp Business → Связанные устройства → ' +
             'Привязка устройства → отсканируй этот QR (с экрана компьютера). Действует ~1 минуту.')
-        } catch (e) { await tg('❌ Не получилось отправить QR: ' + e.message) }
+        } catch (e) { syslog('❌ Не получилось отправить QR: ' + e.message) }
       }
     }
     if (connection === 'open') {
@@ -199,7 +203,7 @@ async function start () {
       if (!savedBrowser()) fs.writeFileSync(BROWSER_FILE, JSON.stringify(browserNow())) // запомнили вариант привязки
       currentSock = sock
       emit({ t: 'status', state: 'open', ts: Math.floor(Date.now() / 1000) })
-      await tg('✅ WhatsApp подключён. Читаю личные чаты; отправляю только то, что ты подтвердишь в боте.')
+      syslog('✅ WhatsApp подключён. Читаю личные чаты; отправляю только то, что ты подтвердишь в боте.')
     }
     if (connection === 'close') {
       currentSock = null
@@ -209,7 +213,7 @@ async function start () {
       emit({ t: 'status', state: 'close', code, error: why, registered: !!state.creds.registered, qr: !!pairingAsked, browser: browserNow()[0] + '/' + browserNow()[1], version: waVersion ? waVersion.join('.') : 'bundled', ts: Math.floor(Date.now() / 1000) })
       console.error(`connection closed: code=${code} registered=${!!state.creds.registered} qr_seen=${pairingAsked} browser=${browserNow().join('/')} ${why}`)
       if (code === DisconnectReason.loggedOut) {
-        await tg('⚠️ WhatsApp отвязан (вышли из «Связанных устройств» или долго не было телефона). ' +
+        syslog('⚠️ WhatsApp отвязан (вышли из «Связанных устройств» или долго не было телефона). ' +
           'Чтобы привязать снова: /wa_relink в боте.')
         process.exit(0)
       }
@@ -217,7 +221,7 @@ async function start () {
         pairAttempts++
         if (pairAttempts >= MAX_PAIR) {
           // не долбим серверы WhatsApp попытками — это само по себе повод для блокировки
-          await tg(`⏸ WhatsApp не привязан после ${MAX_PAIR} попыток (код ${code}${why ? ': ' + why : ''}). ` +
+          syslog(`⏸ WhatsApp не привязан после ${MAX_PAIR} попыток (код ${code}${why ? ': ' + why : ''}). ` +
             'Мост остановлен. Когда будешь с телефоном в руках — /wa_relink, код придёт сразу.')
           process.exit(0)
         }
@@ -225,7 +229,7 @@ async function start () {
       if (state.creds.registered && !savedBrowser() && code === 428) regRetry++ // подбираем вариант привязки
       retry++
       const wait = code === DisconnectReason.restartRequired ? 1 : Math.min(300, 5 * 2 ** Math.min(retry, 6))
-      if (retry === 5) await tg(`⚠️ WhatsApp-мост не может переподключиться (код ${code}${why ? ': ' + why : ''}), пробую дальше раз в ${wait} с.`)
+      if (retry === 5) syslog(`⚠️ WhatsApp-мост не может переподключиться (код ${code}${why ? ': ' + why : ''}), пробую дальше раз в ${wait} с.`)
       setTimeout(() => start().catch(fatal), wait * 1000)
     }
   })

@@ -34,13 +34,19 @@ def env(tmp_cfg, monkeypatch):
     return sent, api, calls
 
 
-def test_draft_show_confirm_send(env):
+def test_draft_show_confirm_send(env, monkeypatch):
     sent, api, calls = env
     ids = email_draft.draft("L1")
     assert len(ids) == 3
+    from fu import telegraph
+    pages = []
+    monkeypatch.setattr(telegraph, "page", lambda title, text, imgs: pages.append(imgs) or f"https://telegra.ph/x-{len(pages)}")
     email_draft.show_menu(ids)
     menu_text, menu_btn = sent[-1]
-    assert "подход 2" in menu_text and menu_btn[1][0]["callback_data"] == f"em:open:{ids[1]}"
+    assert "подход 2" in menu_text
+    assert [b["url"] for b in menu_btn[0]] == ["https://telegra.ph/x-1", "https://telegra.ph/x-2", "https://telegra.ph/x-3"]
+    assert [b["callback_data"] for b in menu_btn[1]] == [f"em:send:{i}" for i in ids]
+    assert pages[0][0]["url"] == "https://img.example.com/1.jpg"
     eid = ids[0]
     email_draft.show(eid)
     assert api[0][0] == "sendMediaGroup" and api[0][1]["media"][0]["media"] == "https://img.example.com/1.jpg"
@@ -90,3 +96,19 @@ def test_park_regroup_job(env):
     res = jobs.run(["park_regroup"])
     assert res[0].startswith("✅ Напоминание про группы")
     assert reminders._all()[0]["title"].startswith("Вернуться в группы")
+
+
+def test_telegraph_nodes():
+    from fu import telegraph
+    n = telegraph.nodes("Hi James,\n\nOption 1: Maserati Island\nhttps://x.example/brochure.pdf\n\nKind regards,",
+                        [{"url": "https://img/1.jpg", "caption": "Pool"}])
+    assert n[0]["tag"] == "figure" and n[0]["children"][0]["attrs"]["src"] == "https://img/1.jpg"
+    assert n[2]["children"][2] == {"tag": "a", "attrs": {"href": "https://x.example/brochure.pdf"},
+                                   "children": ["https://x.example/brochure.pdf"]}
+
+
+def test_no_system_noise_in_chat(tmp_cfg, monkeypatch):
+    sent = []
+    monkeypatch.setattr(tg, "send", lambda *a, **k: sent.append(a))
+    tg.system("backup: push failed")
+    assert not sent and "backup: push failed" in (tmp_cfg.data_dir / "system.log").read_text(encoding="utf-8")

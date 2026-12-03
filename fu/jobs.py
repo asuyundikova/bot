@@ -131,8 +131,8 @@ def _find_exports():
 def _wave(n):
     def run():
         from . import kb, tg
-        tg.send(f"📚 Собираю базу знаний, волна {n}. Это долго (часы); буду писать по каждому району.")
-        r = kb.run_wave(n, notify=tg.send)
+        tg.system(f"kb wave {n} started")
+        r = kb.run_wave(n, notify=tg.system)
         tg.send(f"📚 Волна {n} готова: районов {r['areas']['count']}, застройщиков {r['developers']['count']}, "
                 f"проектов {r['projects']['count']}; пустых полей: районы {r['areas']['empty_fields']}, "
                 f"застройщики {r['developers']['empty_fields']}, проекты {r['projects']['empty_fields']}")

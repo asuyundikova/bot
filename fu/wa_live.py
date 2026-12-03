@@ -172,7 +172,7 @@ def ingest(now: float | None = None) -> dict:
     db.kv_set("wa_offset", offset)
     if stats.get("history_done"):
         n = len(list((wa_dir() / "chats").glob("*.jsonl")))
-        tg.send(f"📚 История WhatsApp загружена: {n} чатов. /wa_import — разобрать их в список (Claude прочитает каждый).")
+        tg.system(f"WhatsApp history loaded: {n} chats")
     return stats
 
 

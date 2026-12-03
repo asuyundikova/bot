@@ -47,7 +47,8 @@ def test_history_then_render_and_offset(tmp_cfg, sent):
     assert r["history"] == 2 and r["live"] == 0
     txt = (tmp_cfg.chats_dir / "971500000001.txt").read_text(encoding="utf-8")
     assert "Я (Аида): Добрый день" in txt and "Oleg: Спасибо" in txt
-    assert any("История WhatsApp загружена" in t for t, _ in sent)
+    assert not any("История" in t for t, _ in sent)  # служебное — в журнал, не в чат
+    assert "WhatsApp history loaded" in (tmp_cfg.data_dir / "system.log").read_text(encoding="utf-8")
     assert wa_live.ingest(now=NOW)["new"] == 0  # повторно не читаем
     write(tmp_cfg, msg(1, "971500000001", "дубль", True, day, "history"))  # тот же id — не задваиваем
     wa_live.ingest(now=NOW)
