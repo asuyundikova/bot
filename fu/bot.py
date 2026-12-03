@@ -598,6 +598,8 @@ def handle(update):
         return
     if user.get("id") != CFG.tg_owner_id:
         return  # чужих молча игнорируем
+    if msg and msg.get("message_id"):
+        db.kv_set("last_owner_message_id", msg["message_id"])  # для «очисти чат»
     if cq:
         on_callback(cq)
     elif msg and (msg.get("voice") or msg.get("audio")):

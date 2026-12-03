@@ -112,3 +112,19 @@ def test_no_system_noise_in_chat(tmp_cfg, monkeypatch):
     monkeypatch.setattr(tg, "send", lambda *a, **k: sent.append(a))
     tg.system("backup: push failed")
     assert not sent and "backup: push failed" in (tmp_cfg.data_dir / "system.log").read_text(encoding="utf-8")
+
+
+def test_repost_and_clean(tmp_cfg, monkeypatch):
+    from fu import chatclean, db, queue
+    sent, api = [], []
+    monkeypatch.setattr(tg, "send", lambda text, buttons=None, **kw: sent.append(text) or {"message_id": 99})
+    monkeypatch.setattr(tg, "api", lambda method, **kw: api.append((method, kw)) or True)
+    monkeypatch.setattr(tmp_cfg, "tg_owner_id", 1)
+    with db.conn() as c:
+        c.execute("INSERT INTO cards(batch,key,name,phone,text) VALUES('w','k1','Олег','971500000001','Привет, Олег')")
+        c.execute("INSERT INTO cards(batch,key,name,phone,text,status) VALUES('w','k2','Ира','971500000002','x','sent')")
+    n = chatclean.repost_cards()
+    assert n["followup"] == 1 and any("Привет, Олег" in t for t in sent)
+    assert queue.get_card(1)["tg_message_id"] == 99
+    assert chatclean.clean_recent(250, depth=250) == 250
+    assert api[0][0] == "deleteMessages" and len(api[0][1]["message_ids"]) == 100

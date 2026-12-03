@@ -39,7 +39,8 @@ SCHEMA = {
             "items": {"type": "object", "properties": {
                 "type": {"type": "string", "enum": ["run_jobs", "analyze_client", "crm_note", "crm_status",
                                                     "set_pick_mode", "regroup_import", "regroup_settings",
-                                                    "email_lead", "remind", "materials_link", "project_pack"]},
+                                                    "email_lead", "remind", "materials_link", "project_pack",
+                                                    "repost_cards", "clean_chat"]},
                 "title": {"type": "string", "description": "remind: о чём напомнить (коротко)"},
                 "when": {"type": "string", "description": "remind: ГГГГ-ММ-ДДTЧЧ:ММ по Дубаю; пусто — завтра 10:00"},
                 "path": {"type": "string", "description": "regroup_import: путь к присланному файлу "
@@ -87,6 +88,9 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
 - materials_link (path = ссылка SharePoint/OneDrive на папку с материалами застройщика) — запомнить и проверить;
   project_pack (text = название проекта) — «пришли брошюру X»: брошюра PDF, планировки, прайс, лучшие картинки и
   write-up (для Аиды по-русски + текст клиенту по-английски) из этой папки.
+- repost_cards — «пришли актуальные карточки»: заново прислать только то, что ждёт действия (follow-up, агенты
+  по группам, ответы помощника). clean_chat — «очисти чат»: стереть сообщения за последние 48 часов (старше Telegram
+  не даёт) и прислать актуальные карточки. В answer для этих действий — пусто.
 - remind (title, when, text = что сказать при возврате) — «напомни мне вернуться к этому»: в боте придёт
   сообщение с кнопкой «↩️ Вернуться к этому».
 Запрещено: отправлять сообщения в WhatsApp, писать в CRM мимо actions, удалять данные без явной просьбы, показывать \
@@ -257,6 +261,13 @@ def apply(actions: list[dict]) -> None:
                 materials.project_pack(a["text"])
             except Exception as e:
                 tg.send(f"⚠️ {tg.esc(str(e))[:800]}")
+        elif t == "repost_cards":
+            from . import chatclean
+            chatclean.repost_cards()
+        elif t == "clean_chat":
+            from . import chatclean
+            chatclean.clean_recent(int(db.kv_get("last_owner_message_id", 0) or 0) + 5)
+            chatclean.repost_cards()
         elif t == "remind":
             from datetime import datetime
             from zoneinfo import ZoneInfo
