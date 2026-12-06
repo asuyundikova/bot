@@ -228,6 +228,11 @@ def confirm_buttons(cid: int) -> list[list[dict]]:
 
 
 def post(d: dict) -> None:
+    with tg.leads():  # карточки клиентов — в Aida Leads
+        return _post(d)
+
+
+def _post(d: dict) -> None:
     name = (get_store().get(d["key"]) or {}).get("name", "")
     msg = tg.send(card_text(d, name), buttons(d))
     d["tg_message_id"] = msg["message_id"]
@@ -235,12 +240,22 @@ def post(d: dict) -> None:
 
 
 def refresh(d: dict) -> None:
+    with tg.leads():  # карточки клиентов — в Aida Leads
+        return _refresh(d)
+
+
+def _refresh(d: dict) -> None:
     if d.get("tg_message_id"):
         name = (get_store().get(d["key"]) or {}).get("name", "")
         tg.edit(d["tg_message_id"], card_text(d, name), buttons(d))
 
 
 def run_and_post(key: str, mode: str = "reply", extra: str = "", lead: dict | None = None) -> None:
+    with tg.leads():  # карточки клиентов — в Aida Leads
+        return _run_and_post(key, mode, extra, lead)
+
+
+def _run_and_post(key: str, mode: str = "reply", extra: str = "", lead: dict | None = None) -> None:
     """Для фона: один разбор за раз, ошибки — Аиде."""
     with _running:
         try:
@@ -253,7 +268,7 @@ def run_and_post(key: str, mode: str = "reply", extra: str = "", lead: dict | No
 
 
 def start_bg(key: str, mode: str = "reply", extra: str = "", lead: dict | None = None) -> None:
-    threading.Thread(target=run_and_post, args=(key, mode, extra, lead), daemon=True).start()
+    tg.spawn(run_and_post, key, mode, extra, lead)
 
 
 # ---------- отправка (двойное подтверждение) ----------
@@ -273,6 +288,11 @@ def queue_send(d: dict) -> None:
 
 
 def on_sent(ref: str, ok: bool, error: str = "") -> None:
+    with tg.leads():  # карточки клиентов — в Aida Leads
+        return _on_sent(ref, ok, error)
+
+
+def _on_sent(ref: str, ok: bool, error: str = "") -> None:
     if not ref.startswith("cp"):
         return
     d = get(int(ref[2:]))

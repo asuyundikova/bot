@@ -202,3 +202,66 @@ def project_pack(project: str) -> str:
     tg.send("💬 <b>Для клиента</b> (нажми — скопируется):\n" + tg.copy_block(w["client_text"]),
             [tg.copy_button(w["client_text"])] if tg.copy_button(w["client_text"]) else None)
     return f"Материалы по {proj} отправлены"
+
+
+# ---------- для автоответов агентам: проект по тексту запроса, файлы по видам, готовый write-up из кеша ----------
+
+_GENERIC = {"by", "the", "samana", "collecta", "residence", "residences", "tower", "towers", "project", "projects",
+            "images", "image", "brochure", "brochures", "floor", "plans", "plan", "dubai", "new", "launch", "marketing",
+            "material", "materials", "shared", "documents", "final", "en", "pdf"}
+
+
+def match_in_text(text: str) -> str:
+    """Папка проекта, название которого встречается в сообщении («brochure for Maserati Island pls»). '' — не нашли.
+    Без ИИ: по отличительным словам названия папки."""
+    try:
+        idx = _index()
+    except Exception as e:
+        log.info("materials index: %s", e)
+        return ""
+    t = " " + re.sub(r"[^a-z0-9а-я]+", " ", (text or "").lower()) + " "
+    best, score = "", 0
+    for path in idx["folders"]:
+        tail = re.sub(r"[^a-z0-9а-я]+", " ", unquote(path.rstrip("/").split("/")[-1]).lower()).split()
+        words = [w for w in tail if w not in _GENERIC and not w.isdigit()]
+        if not words:
+            continue
+        key = " ".join(words[:2]) if len(words) >= 2 else words[0]
+        if len(key) < 5:
+            continue
+        if f" {key} " in t:
+            sc = len(key) * 10 - path.count("/")  # длиннее совпадение и ближе к корню — лучше
+            if sc > score:
+                best, score = path, sc
+    return best
+
+
+def project_name(folder: str) -> str:
+    return unquote(folder.rstrip("/").split("/")[-1])
+
+
+def fetch(folder: str, kinds: set[str]) -> list[dict]:
+    """Скачать нужное по проекту: brochure / layout / price. Возвращает [{path, name, kind}]."""
+    idx = _index()
+    files = [f for p, fl in idx["folders"].items() if p.startswith(folder) for f in fl]
+    picked = pick(files)
+    want = []
+    for kind, key in (("brochure", "brochure"), ("layout", "layouts"), ("price", "prices")):
+        if kind in kinds:
+            want += [(kind, f) for f in picked[key]]
+    if not want:
+        return []
+    s, site, _ = connect(link())
+    return [{"path": str(download(s, site, f)), "name": f["name"], "kind": kind} for kind, f in want[:5]]
+
+
+def cached_writeup(folder: str) -> dict:
+    """Write-up по проекту пишется один раз (по брошюре) и переиспользуется для всех агентов — токены не тратятся."""
+    key = f"writeup:{folder}"
+    w = db.kv_get(key)
+    if w:
+        return w
+    texts = [pdf_text(Path(f["path"])) for f in fetch(folder, {"brochure", "price"})]
+    w = writeup(project_name(folder), texts)
+    db.kv_set(key, w)
+    return w

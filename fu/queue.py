@@ -160,12 +160,22 @@ def save_card(card: dict) -> None:
 
 
 def post_card(card: dict, row: dict | None = None) -> None:
+    with tg.leads():  # карточки клиентов — в Aida Leads
+        return _post_card(card, row)
+
+
+def _post_card(card: dict, row: dict | None = None) -> None:
     msg = tg.send(card_text(card, row), card_buttons(card))
     card["tg_message_id"] = msg["message_id"]
     save_card(card)
 
 
 def refresh_card(card: dict, row: dict | None = None) -> None:
+    with tg.leads():  # карточки клиентов — в Aida Leads
+        return _refresh_card(card, row)
+
+
+def _refresh_card(card: dict, row: dict | None = None) -> None:
     if card.get("tg_message_id"):
         tg.edit(card["tg_message_id"], card_text(card, row), card_buttons(card))
 

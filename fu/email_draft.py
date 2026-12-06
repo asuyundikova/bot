@@ -80,6 +80,11 @@ def draft(lead_id: str, instruction: str = "") -> list[int]:
 
 
 def show_menu(ids: list[int]) -> None:
+    with tg.leads():  # карточки клиентов — в Aida Leads
+        return _show_menu(ids)
+
+
+def _show_menu(ids: list[int]) -> None:
     """Три кнопки «Вариант 1/2/3»: каждая открывает письмо целиком с картинками во всплывающем окне Telegram
     (Instant View). Под ними — «Отправить вариант N» (дальше показ с подписью и «Да, отправить»)."""
     from . import telegraph
@@ -116,6 +121,11 @@ def set_status(eid: int, status: str) -> None:
 
 
 def show(eid: int) -> None:
+    with tg.leads():  # карточки клиентов — в Aida Leads
+        return _show(eid)
+
+
+def _show(eid: int) -> None:
     """Письмо в боте целиком: фото альбомом, затем тема и текст с кнопками."""
     e = get(eid)
     imgs = json.loads(e["images"] or "[]")[:6]
@@ -133,6 +143,11 @@ def show(eid: int) -> None:
 
 
 def confirm(eid: int) -> None:
+    with tg.leads():  # карточки клиентов — в Aida Leads
+        return _confirm(eid)
+
+
+def _confirm(eid: int) -> None:
     """Шаг 1 отправки: как именно письмо уйдёт (с подписью CRM) + «Да, отправить»."""
     e = get(eid)
     prev = crm.call("preview_email", {"lead_id": e["lead_id"], "subject": e["subject"], "message": e["message"]})

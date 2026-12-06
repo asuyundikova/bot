@@ -359,7 +359,7 @@ def handle(text: str) -> None:
             except Exception as e:
                 log.exception("assistant")
                 tg.send(f"❌ Не получилось: {tg.esc(str(e))[:300]}")
-    threading.Thread(target=work, daemon=True).start()
+    tg.spawn(work)
 
 
 # ---------- голос ----------

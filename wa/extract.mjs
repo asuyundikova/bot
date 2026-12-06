@@ -76,7 +76,8 @@ export function canSend (state, rec, nowSec, cfg = {}) {
   const dailyMax = cfg.dailyMax ?? 40
   const maxAge = cfg.maxApprovalAgeSec ?? 1800
   if (!cfg.enabled) return { ok: false, reason: 'отправка выключена (FU_WA_SEND=0)' }
-  if (!rec || !/^\d{8,15}$/.test(rec.phone || '') || !(rec.text || '').trim()) return { ok: false, reason: 'пустой номер или текст' }
+  const hasFiles = Array.isArray(rec?.files) && rec.files.length > 0
+  if (!rec || !/^\d{8,15}$/.test(rec.phone || '') || (!(rec.text || '').trim() && !hasFiles)) return { ok: false, reason: 'пустой номер или текст' }
   if (state.sentRefs?.includes(rec.ref)) return { ok: false, reason: 'уже отправлено', skip: true }
   if (nowSec - (rec.approved_at || 0) > maxAge) return { ok: false, reason: 'одобрение устарело (больше 30 мин)' }
   const day = new Date(nowSec * 1000).toISOString().slice(0, 10)
@@ -85,4 +86,17 @@ export function canSend (state, rec, nowSec, cfg = {}) {
   const wait = (state.lastAt || 0) + minGap - nowSec
   if (wait > 0) return { ok: false, wait }
   return { ok: true, day, today }
+}
+
+/** Файлы для отправки: только из папки материалов на сервере, не больше 5. */
+export function safeFiles (files, materialsDir, pathMod) {
+  const out = []
+  for (const f of (files || []).slice(0, 5)) {
+    const p = pathMod.resolve(String(f.path || ''))
+    if (!p.startsWith(pathMod.resolve(materialsDir) + pathMod.sep)) continue
+    const ext = pathMod.extname(p).toLowerCase()
+    const image = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext)
+    out.push({ path: p, name: f.name || pathMod.basename(p), image, mimetype: ext === '.pdf' ? 'application/pdf' : 'application/octet-stream' })
+  }
+  return out
 }

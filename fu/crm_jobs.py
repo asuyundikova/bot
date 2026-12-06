@@ -31,6 +31,11 @@ def lead_card(lead: dict, title: str = "🆕 Новый лид") -> tuple[str, l
 
 
 def watch() -> int:
+    with tg.leads():  # карточки клиентов — в Aida Leads
+        return _watch()
+
+
+def _watch() -> int:
     """Каждые 20 минут: новые лиды — сразу Аиде."""
     fresh = crm.new_leads_since_last()
     for lead in reversed(fresh):
@@ -40,6 +45,11 @@ def watch() -> int:
 
 
 def evening() -> dict:
+    with tg.leads():  # карточки клиентов — в Aida Leads
+        return _evening()
+
+
+def _evening() -> dict:
     """Вечер: лиды последних 3 дней со статусом New Lead и пропущенные follow-up в CRM."""
     stale = crm.stale_new_leads(72)
     try:

@@ -1,5 +1,5 @@
 // WhatsApp-мост: связанное устройство (как WhatsApp на компьютере). Читает личные чаты.
-// v3: служебные сообщения — в data/system.log; в Telegram только код/QR привязки
+// v4: отправка файлов из data/materials (ответы агентам); служебные сообщения — в data/system.log; в Telegram только код/QR привязки
 // Отправляет ТОЛЬКО то, что Аида подтвердила двумя нажатиями в Telegram (data/wa/outbox.jsonl), с лимитами.
 // Не ставит «прочитано», не показывает «в сети», не трогает группы, не делает рассылок.
 // Пишет сообщения и историю в data/wa/events.jsonl — их забирает Python (fu/wa_live.py).
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState, fetchLatestWaWebVersion } from '@whiskeysockets/baileys'
 import pino from 'pino'
 import QRCode from 'qrcode'
-import { toRecord, pnDigits, canSend } from './extract.mjs'
+import { toRecord, pnDigits, canSend, safeFiles } from './extract.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 loadEnv(path.join(ROOT, '.env'))
@@ -99,7 +99,13 @@ async function drainOutbox () {
       try {
         const [exists] = await currentSock.onWhatsApp(jid)
         if (!exists?.exists) throw new Error('номера нет в WhatsApp')
-        const res = await currentSock.sendMessage(exists.jid || jid, { text: rec.text })
+        const to = exists.jid || jid
+        for (const f of safeFiles(rec.files, path.join(ROOT, 'data', 'materials'), path)) { // файлы — только из папки материалов
+          if (!fs.existsSync(f.path)) continue
+          await currentSock.sendMessage(to, f.image ? { image: { url: f.path } } : { document: { url: f.path }, fileName: f.name, mimetype: f.mimetype })
+          await new Promise(r => setTimeout(r, 1500))
+        }
+        const res = (rec.text || '').trim() ? await currentSock.sendMessage(to, { text: rec.text }) : null
         st.lastAt = now; st.day = chk.day; st.count = chk.today + 1
         st.sentRefs = [...(st.sentRefs || []), rec.ref].slice(-500)
         emit({ t: 'sent', ref: rec.ref, ok: true, id: res?.key?.id || '', ts: now })

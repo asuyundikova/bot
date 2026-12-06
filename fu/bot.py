@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 import traceback
@@ -57,7 +58,7 @@ def run_bg(title: str, fn, done):
         finally:
             busy.release()
 
-    threading.Thread(target=worker, daemon=True).start()
+    tg.spawn(worker)
 
 
 # ---------- команды ----------
@@ -310,7 +311,7 @@ def on_voice(msg):
         tg.send(f"🎙 <i>{tg.esc(text)}</i>")
         on_text({**msg, "text": text})
         return None
-    threading.Thread(target=lambda: _safe(work), daemon=True).start()
+    tg.spawn(_safe, work)
 
 
 def _safe(fn):
@@ -321,9 +322,51 @@ def _safe(fn):
         tg.send(f"❌ Голосовое: {tg.esc(str(e))[:300]}")
 
 
+_TOKEN_RX = re.compile(r"\b(\d{8,11}:[A-Za-z0-9_-]{35})\b")
+
+
+def connect_leads_bot(token: str, msg: dict) -> None:
+    """Токен второго бота, присланный Аидой в чат: проверяем, сохраняем в .env на сервере, стираем из чата.
+    В ИИ и в GitHub токен не попадает."""
+    import requests
+
+    from .config import ROOT
+    try:
+        tg.api("deleteMessage", chat_id=msg["chat"]["id"], message_id=msg["message_id"])
+    except Exception:
+        pass
+    me = requests.get(f"https://api.telegram.org/bot{token}/getMe", timeout=30).json()
+    if not me.get("ok"):
+        tg.send("Этот токен Telegram не принял. Проверь его в @BotFather (/mybots → API Token) и пришли ещё раз.")
+        return
+    if token == CFG.tg_token:
+        tg.send("Это токен этого же бота — нужен токен бота Aida Leads.")
+        return
+    env = ROOT / ".env"
+    lines = [l for l in (env.read_text(encoding="utf-8").splitlines() if env.exists() else [])
+             if not l.startswith("FU_TG_LEADS_TOKEN=")]
+    env.write_text("\n".join(lines + [f"FU_TG_LEADS_TOKEN={token}"]) + "\n", encoding="utf-8")
+    env.chmod(0o600)
+    CFG.tg_leads_token = token
+    name = "@" + me["result"].get("username", "")
+    try:
+        with tg.leads():
+            tg.send("✅ Aida Leads подключён. Сюда будут приходить карточки клиентов: новые лиды, ответы клиентов "
+                    "с разбором, follow-up и письма.")
+        tg.send(f"✅ Бот {tg.esc(name)} подключён, сообщение с токеном я стёрла. Карточки клиентов теперь идут туда.")
+    except Exception:
+        tg.send(f"Токен сохранён, но написать в {tg.esc(name)} я пока не могу: открой этого бота и нажми "
+                "<b>Start</b> — после этого карточки клиентов пойдут туда.")
+    start_leads_bot()
+
+
 def on_text(msg):
     text = (msg.get("text") or "").strip()
     chat_id = msg["chat"]["id"]
+    m = _TOKEN_RX.search(text)
+    if m:  # токен бота — обрабатывает код, ассистенту (ИИ) не передаём
+        connect_leads_bot(m.group(1), msg)
+        return
     if text.startswith("/"):
         parts = text.split()
         cmd = parts[0].split("@")[0].lower()
@@ -362,6 +405,10 @@ def on_text(msg):
             queue.post_card(card, row)
             return None
         run_bg("Переписываю", job, lambda _r: None)
+    elif kind == "ar_edit":
+        from . import agent_req
+        agent_req._set(waiting[2], reply=text, tg_message_id=None)
+        agent_req.post(waiting[2])
     elif kind == "em_redo":
         from . import email_draft
         e = email_draft.get(waiting[2])
@@ -488,6 +535,17 @@ def on_callback(cq):
         prompt = reminders.act(int(ident), action)
         if prompt:
             assistant.handle(prompt)
+    elif kind == "q":  # запрос агента: материалы
+        from . import agent_req
+        rid = int(ident)
+        if action == "send":
+            agent_req.approve(rid)
+        elif action == "skip":
+            agent_req._set(rid, status="skipped")
+            agent_req.refresh(rid)
+        elif action == "edit":
+            pending_input[chat_id] = ("ar_edit", 0, rid)
+            tg.send("Пришли свой текст для агента — файлы останутся те же.")
     elif kind == "g":
         from . import regroup
         key = regroup._key_from_cb(ident)
@@ -634,10 +692,31 @@ def main():
             ("/review", "проверить список"), ("/queue", "собрать очередь"), ("/import", "разобрать чаты и лиды"),
             ("/news", "собрать новости"), ("/wa", "WhatsApp-мост"), ("/wa_import", "разобрать историю WhatsApp"),
             ("/crm", "лиды из CRM"), ("/ask", "помощник по чату"), ("/stats", "сводка"), ("/find", "найти человека"), ("/help", "помощь")]])
-    offset = db.kv_get("tg_offset", 0)
     if CFG.wa_enabled:
         threading.Thread(target=wa_loop, daemon=True).start()
+    start_leads_bot()
     log.info("bot started")
+    poll("tg_offset")
+
+
+_leads_started = False
+
+
+def start_leads_bot() -> None:
+    """Второй бот (Aida Leads): те же кнопки и команды, ответы идут в него же."""
+    global _leads_started
+    if _leads_started or not CFG.tg_leads_token:
+        return
+    _leads_started = True
+
+    def run():
+        with tg.leads():
+            poll("tg_offset_leads")
+    threading.Thread(target=run, daemon=True).start()
+
+
+def poll(offset_key: str) -> None:
+    offset = db.kv_get(offset_key, 0)
     while True:
         try:
             updates = tg.api("getUpdates", timeout=60, offset=offset, allowed_updates=["message", "callback_query"])
@@ -647,7 +726,7 @@ def main():
             continue
         for u in updates:
             offset = u["update_id"] + 1
-            db.kv_set("tg_offset", offset)
+            db.kv_set(offset_key, offset)
             try:
                 handle(u)
             except Exception:

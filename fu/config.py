@@ -32,6 +32,7 @@ def _list(name: str, default: str = "") -> list[str]:
 class Config:
     # Telegram: отдельный бот для follow-up и чат Аиды
     tg_token: str = os.environ.get("FU_TG_TOKEN", "")
+    tg_leads_token: str = os.environ.get("FU_TG_LEADS_TOKEN", "")  # бот Aida Leads: карточки клиентов
     tg_owner_id: int = int(os.environ.get("FU_TG_OWNER_ID", "0") or 0)
 
     # Google

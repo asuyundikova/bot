@@ -149,6 +149,8 @@ def ingest(now: float | None = None) -> dict:
             try:
                 from . import regroup
                 regroup.on_sent(ev.get("ref", ""), bool(ev.get("ok")), ev.get("error", ""))
+                from . import agent_req
+                agent_req.on_sent(ev.get("ref", ""), bool(ev.get("ok")), ev.get("error", ""))
                 copilot.on_sent(ev.get("ref", ""), bool(ev.get("ok")), ev.get("error", ""))
             except Exception as e:
                 log.warning("on_sent: %s", e)
@@ -195,6 +197,10 @@ def _on_live(ev: dict, key: str, stats: dict) -> None:
         return  # ответ админа группы — Аиде сообщили, разбор помощника не нужен
     store = get_store()
     row = store.get(key) or next((r for r in store.all() if r.get("phone") == key), None)
+    if not ev["fromMe"] and key.isdigit():
+        from . import agent_req
+        if agent_req.handle(ev, key, row):
+            return  # агент просит материалы — карточка с готовым ответом в основном боте
     if ev["fromMe"]:
         copilot.cancel_if_answered(key)
     elif key.isdigit() and not (row and row.get("status") == "excluded"):
@@ -220,8 +226,9 @@ def _on_live(ev: dict, key: str, stats: dict) -> None:
             queue.refresh_card(card, row)
             stats["replied"] += 1
             buttons = queue.crm_buttons(row["crm_id"]) if row.get("crm_id") and CFG.crm_enabled else None
-            tg.send(f"💬 <b>{tg.esc(row.get('name') or key)}</b> ответил(а) на follow-up:\n«{tg.esc(ev['text'][:600])}»",
-                    buttons)
+            with tg.leads():
+                tg.send(f"💬 <b>{tg.esc(row.get('name') or key)}</b> ответил(а) на follow-up:\n"
+                        f"«{tg.esc(ev['text'][:600])}»", buttons)
         return
     # незнакомый номер — возможно брокер или новый клиент; не чаще раза в день на номер
     k = f"wa_unknown:{key}:{date.today()}"

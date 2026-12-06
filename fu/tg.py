@@ -1,8 +1,11 @@
 """Тонкий клиент Telegram Bot API (без тяжёлых фреймворков)."""
 from __future__ import annotations
 
+import contextvars
 import html
 import logging
+import threading
+from contextlib import contextmanager
 
 import requests
 
@@ -11,9 +14,33 @@ from .config import CFG
 log = logging.getLogger(__name__)
 
 
+# Два бота-«окна»: main — Aida Follow Up (агенты, команды), leads — Aida Leads (всё про клиентов).
+_bot = contextvars.ContextVar("fu_bot", default="main")
+
+
+def _token() -> str:
+    return CFG.tg_leads_token if _bot.get() == "leads" and CFG.tg_leads_token else CFG.tg_token
+
+
+@contextmanager
+def leads():
+    """Всё, что отправлено внутри, идёт в бот Aida Leads (если он подключён; иначе — в основной)."""
+    tok = _bot.set("leads")
+    try:
+        yield
+    finally:
+        _bot.reset(tok)
+
+
+def spawn(target, *args) -> None:
+    """Фоновый поток, который отвечает в тот же бот, откуда пришла просьба."""
+    ctx = contextvars.copy_context()
+    threading.Thread(target=lambda: ctx.run(target, *args), daemon=True).start()
+
+
 def api(method: str, **params):
     http_timeout = int(params.get("timeout", 0)) + 30  # для getUpdates timeout — это long-poll Telegram
-    r = requests.post(f"https://api.telegram.org/bot{CFG.tg_token}/{method}", json=params, timeout=http_timeout)
+    r = requests.post(f"https://api.telegram.org/bot{_token()}/{method}", json=params, timeout=http_timeout)
     data = r.json()
     if not data.get("ok"):
         raise RuntimeError(f"telegram {method}: {data.get('description')}")
@@ -35,7 +62,8 @@ def edit(message_id: int, text: str, buttons: list[list[dict]] | None = None, ch
     try:
         return api("editMessageText", **params)
     except RuntimeError as e:
-        if "not modified" in str(e):
+        # карточка могла быть прислана другим ботом или устареть — это не ошибка
+        if any(x in str(e) for x in ("not modified", "message to edit not found", "can't be edited")):
             return None
         raise
 
@@ -46,7 +74,7 @@ def esc(s: str) -> str:
 
 def download(file_id: str, dest) -> None:
     info = api("getFile", file_id=file_id)
-    url = f"https://api.telegram.org/file/bot{CFG.tg_token}/{info['file_path']}"
+    url = f"https://api.telegram.org/file/bot{_token()}/{info['file_path']}"
     with requests.get(url, stream=True, timeout=120) as r:
         r.raise_for_status()
         with open(dest, "wb") as f:
@@ -72,7 +100,7 @@ def copy_button(text: str) -> list[dict]:
 def send_file(path, caption: str = "", chat_id: int | None = None):
     """Файл документом (брошюра, планировки). Лимит Telegram для бота — 50 МБ."""
     with open(path, "rb") as f:
-        r = requests.post(f"https://api.telegram.org/bot{CFG.tg_token}/sendDocument",
+        r = requests.post(f"https://api.telegram.org/bot{_token()}/sendDocument",
                           data={"chat_id": chat_id or CFG.tg_owner_id, "caption": caption[:1000], "parse_mode": "HTML"},
                           files={"document": (getattr(path, "name", str(path)).split("/")[-1], f)}, timeout=300)
     data = r.json()
@@ -92,7 +120,7 @@ def send_photos(paths: list, caption: str = "", chat_id: int | None = None):
         files[key] = open(p, "rb")
         media.append({"type": "photo", "media": f"attach://{key}", **({"caption": caption[:1000]} if i == 0 and caption else {})})
     try:
-        r = requests.post(f"https://api.telegram.org/bot{CFG.tg_token}/sendMediaGroup",
+        r = requests.post(f"https://api.telegram.org/bot{_token()}/sendMediaGroup",
                           data={"chat_id": chat_id or CFG.tg_owner_id, "media": __import__("json").dumps(media)},
                           files=files, timeout=300)
     finally:
