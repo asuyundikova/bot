@@ -23,6 +23,8 @@ def main(argv=None):
     sub.add_parser("stats", help="сводка в Telegram")
     sub.add_parser("sources", help="проверить источники новостей (без LLM)")
     sub.add_parser("status", help="отчёт о состоянии (без персональных данных)")
+    sub.add_parser("inbox-key", help="открытый ключ сервера для зашифрованной передачи секрета")
+    sub.add_parser("unseal", help="расшифровать deploy/sealed.txt в .env (только разрешённые настройки)")
     j = sub.add_parser("jobs", help="запустить задачи: all | crm_sync news crm_watch crm_evening queue report")
     j.add_argument("names", nargs="+")
     j.add_argument("--notify", action="store_true", help="итог прислать в Telegram")
@@ -79,6 +81,15 @@ def main(argv=None):
         print("\n".join(res))
         if a.notify:
             tg.system("jobs: " + " | ".join(res))
+    elif a.cmd == "inbox-key":
+        from .sealed import public_pem
+        print(public_pem(), end="")
+    elif a.cmd == "unseal":
+        from . import sealed, tg
+        changed = sealed.unseal_all()
+        if changed:
+            tg.system("unsealed: " + ", ".join(changed))
+            print("changed")
     elif a.cmd == "status":
         from .status import build
         print(build(), end="")

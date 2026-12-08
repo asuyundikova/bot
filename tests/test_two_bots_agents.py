@@ -137,3 +137,22 @@ def test_crm_client_asking_brochure_goes_to_copilot(env, tmp_cfg, monkeypatch):
                               "crm_id": "L9", "status": "active"}])
     assert agent_req.handle({"text": "send me the brochure", "name": "Hans"}, "971500000055",
                             get_store().get("971500000055")) is False
+
+
+def test_sealed_secret_roundtrip(tmp_cfg, tmp_path):
+    from fu import sealed
+    key, env, box = tmp_path / "k.pem", tmp_path / ".env", tmp_path / "sealed.txt"
+    env.write_text("FU_TG_TOKEN=MAIN\n", encoding="utf-8")
+    pub = sealed.public_pem(key)
+    assert "PRIVATE" not in pub and oct(key.stat().st_mode)[-3:] == "600"
+    other = sealed.public_pem(tmp_path / "other.pem")
+    box.write_text("\n".join([
+        "# comment",
+        "a1 " + sealed.seal(pub, f"FU_TG_LEADS_TOKEN={FAKE_TOKEN}"),
+        "a2 " + sealed.seal(pub, "FU_WA_SEND=1"),                      # не из разрешённых
+        "a3 " + sealed.seal(other, f"FU_TG_LEADS_TOKEN={FAKE_TOKEN}"),  # чужой ключ
+        "a4 " + sealed.seal(pub, "FU_TG_LEADS_TOKEN=rm -rf /")]), encoding="utf-8")
+    assert FAKE_TOKEN not in box.read_text(encoding="utf-8")
+    assert sealed.unseal_all(box, key, env) == ["FU_TG_LEADS_TOKEN"]
+    assert env.read_text(encoding="utf-8") == f"FU_TG_TOKEN=MAIN\nFU_TG_LEADS_TOKEN={FAKE_TOKEN}\n"
+    assert sealed.unseal_all(box, key, env) == []  # повторно не применяется

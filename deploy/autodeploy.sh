@@ -16,7 +16,13 @@ notify() {  # служебное — в журнал сервера (отчёт)
 # не чаще раза в 6 часов про одну и ту же поломку
 alert_once() { local f="$DIR/data/.alert-$1"; mkdir -p "$DIR/data"
   if [ ! -f "$f" ] || [ $(( $(date +%s) - $(stat -c %Y "$f") )) -gt 21600 ]; then touch "$f"; notify "$2"; fi; }
+unseal() {  # зашифрованные настройки из deploy/sealed.txt (расшифровать может только этот сервер)
+  if [ "$(.venv/bin/python -m fu unseal 2>/dev/null | tail -1)" = "changed" ]; then
+    systemctl restart followup-bot 2>/dev/null || sudo -n systemctl restart followup-bot 2>/dev/null || true
+  fi
+}
 run_requests() {  # deploy/run-now.txt: «<id> <задачи...>» — выполняется один раз на каждый id
+  unseal
   [ -f deploy/run-now.txt ] || return 0
   local line id jobs done="$DIR/data/.run-now.done"
   line="$(grep -v '^#' deploy/run-now.txt | grep -v '^[[:space:]]*$' | tail -1)"; [ -n "$line" ] || return 0
