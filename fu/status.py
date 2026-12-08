@@ -23,6 +23,14 @@ def mask(s: str) -> str:
     return s
 
 
+def _kv(key: str):
+    try:
+        from . import db
+        return db.kv_get(key)
+    except Exception:
+        return None
+
+
 def _run(cmd: list[str]) -> str:
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=30).stdout.strip()
@@ -51,6 +59,8 @@ def build() -> str:
     lines.append(f"- CRM: {'вкл' if CFG.crm_enabled else 'выкл'}, префикс `{CFG.crm_tool_prefix}`")
     lines.append(f"- WhatsApp-мост: {'вкл' if CFG.wa_enabled else 'выкл'}, отправка: {'вкл' if CFG.wa_send else 'выкл'}")
     lines.append(f"- Помощник: {CFG.copilot_mode}, модель {CFG.copilot_model}, Reelly: `{CFG.reelly_server or 'нет'}`")
+    lines.append(f"- Бот Aida Leads (карточки клиентов): {'подключён' if CFG.tg_leads_token else 'НЕ подключён — токен не прислан боту'}"
+                 + (f"; конфликт опроса: {db_note}" if (db_note := _kv('leads_poll_conflict')) else ""))
     lines.append(f"- Google-таблица: {'да' if CFG.contacts_sheet_id else 'нет (CSV)'}; Telegram owner: "
                  f"{'задан' if CFG.tg_owner_id else 'НЕ задан'}")
     try:

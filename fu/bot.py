@@ -722,7 +722,13 @@ def poll(offset_key: str) -> None:
             updates = tg.api("getUpdates", timeout=60, offset=offset, allowed_updates=["message", "callback_query"])
         except Exception as e:
             log.warning("getUpdates: %s", e)
-            time.sleep(5)
+            if "Conflict" in str(e) or "terminated by other getUpdates" in str(e):
+                # этим же ботом пользуется другая программа: кнопки и сообщения в нём до нас не доходят
+                db.kv_set(f"{offset_key}_conflict" if offset_key != "tg_offset_leads" else "leads_poll_conflict",
+                          time.strftime("%Y-%m-%d %H:%M"))
+                time.sleep(60)
+            else:
+                time.sleep(5)
             continue
         for u in updates:
             offset = u["update_id"] + 1
