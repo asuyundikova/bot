@@ -156,3 +156,50 @@ def test_sealed_secret_roundtrip(tmp_cfg, tmp_path):
     assert sealed.unseal_all(box, key, env) == ["FU_TG_LEADS_TOKEN"]
     assert env.read_text(encoding="utf-8") == f"FU_TG_TOKEN=MAIN\nFU_TG_LEADS_TOKEN={FAKE_TOKEN}\n"
     assert sealed.unseal_all(box, key, env) == []  # повторно не применяется
+
+
+def _agent_env(tmp_cfg, monkeypatch, fetch_kinds=("brochure",)):
+    monkeypatch.setattr(tmp_cfg, "wa_send", True)
+    folder = "/sites/M/Shared Documents/Projects/Maserati Island by Samana Collecta"
+    monkeypatch.setattr(materials, "match_in_text", lambda t: folder if "maserati" in t.lower() else "")
+    monkeypatch.setattr(materials, "link", lambda: "x")
+    mdir = tmp_cfg.data_dir / "materials"
+    mdir.mkdir(parents=True, exist_ok=True)
+    (mdir / "B.pdf").write_bytes(b"%PDF")
+    monkeypatch.setattr(materials, "fetch", lambda f, kinds: [
+        {"path": str(mdir / "B.pdf"), "name": "B.pdf", "kind": k} for k in fetch_kinds if k in kinds])
+    (tmp_cfg.data_dir / "wa").mkdir(exist_ok=True)
+    return tmp_cfg.data_dir / "wa" / "outbox.jsonl"
+
+
+def test_auto_reply_to_known_agent_simple_request(env, tmp_cfg, monkeypatch):
+    outbox = _agent_env(tmp_cfg, monkeypatch)
+    rid = agent_req.build("971501110010", "Omar", "Brochure for Maserati Island for my client please", is_agent=True)
+    rec = json.loads(outbox.read_text(encoding="utf-8"))
+    assert rec["ref"] == f"ar{rid}" and rec["files"][0]["name"] == "B.pdf"
+    r = agent_req.get(rid)
+    assert r["status"] == "queued" and "автоматически" in r["note"]
+
+
+def test_no_auto_for_unknown_missing_or_offer(env, tmp_cfg, monkeypatch):
+    outbox = _agent_env(tmp_cfg, monkeypatch)
+    agent_req.build("971501110011", "X", "brochure for Maserati Island", is_agent=False)       # не понятно, агент ли
+    agent_req.build("971501110012", "Y", "brochure and layout for Maserati Island", is_agent=True)  # layout не найден
+    agent_req.build("971501110013", "Z", "send brochure", is_agent=True)                         # проект не назван
+    rid = agent_req.build("971501110014", "W", "sales offer for Maserati Island, brochure too", is_agent=True)
+    assert not outbox.exists()
+    assert "which unit type and budget" in agent_req.get(rid)["reply"]
+    assert agent_req.known_agent("971500000000", None, "it's for my client") is True
+    assert agent_req.known_agent("971500000000", None, "send me the brochure") is False
+
+
+def test_auto_daily_cap_and_switch(env, tmp_cfg, monkeypatch):
+    outbox = _agent_env(tmp_cfg, monkeypatch)
+    monkeypatch.setattr(tmp_cfg, "agent_auto_daily", 1)
+    agent_req.build("971501110020", "A", "brochure Maserati Island", is_agent=True)
+    agent_req.build("971501110021", "B", "brochure Maserati Island", is_agent=True)
+    assert len(outbox.read_text(encoding="utf-8").splitlines()) == 1  # второй — карточкой на «ок»
+    monkeypatch.setattr(tmp_cfg, "agent_auto", False)
+    monkeypatch.setattr(tmp_cfg, "agent_auto_daily", 99)
+    agent_req.build("971501110022", "C", "brochure Maserati Island", is_agent=True)
+    assert len(outbox.read_text(encoding="utf-8").splitlines()) == 1

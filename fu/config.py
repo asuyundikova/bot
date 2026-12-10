@@ -71,6 +71,10 @@ class Config:
     # Отправка через мост — только после двойного подтверждения в Telegram
     wa_send: bool = os.environ.get("FU_WA_SEND", "0") == "1"
 
+    # Автоответ знакомым агентам на простые запросы материалов (проект понятен, файлы найдены). 0 — только с «ок»
+    agent_auto: bool = os.environ.get("FU_AGENT_AUTO", "1") == "1"
+    agent_auto_daily: int = int(os.environ.get("FU_AGENT_AUTO_DAILY", "15"))
+
     # Правила follow-up (жёсткие, проверяются кодом)
     min_days_between: int = int(os.environ.get("FU_MIN_DAYS", "7"))
     batch_size: int = int(os.environ.get("FU_BATCH", "10"))

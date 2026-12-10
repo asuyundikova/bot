@@ -19,12 +19,37 @@ log = logging.getLogger(__name__)
 KINDS = {
     "brochure": re.compile(r"brochure|брош[юу]р|presentation|презентац|catalog", re.I),
     "layout": re.compile(r"layouts?|floor\s*plans?|unit\s*plans?|планиров", re.I),
-    "price": re.compile(r"price|прайс|availab|наличи|payment\s*plan|план\w* оплат|sales\s*offer|inventory", re.I),
+    "price": re.compile(r"price|прайс|availab|наличи|payment\s*plan|план\w* оплат|inventory", re.I),
+    "offer": re.compile(r"sales\s*offer|\boffer\b|оффер|sales\s*proposal|quotation", re.I),
     "info": re.compile(r"write[\s-]?up|details|\binfo\b|information|информац|fact\s*sheet|описани|подробн", re.I),
 }
 LABEL = {"brochure": "📘", "layout": "📐", "price": "💰"}
 WORD = {"en": {"brochure": "the brochure", "layout": "the floor plans", "price": "the price list / payment plan"},
         "ru": {"brochure": "брошюра", "layout": "планировки", "price": "прайс / план оплаты"}}
+
+
+_AGENT_HINT = re.compile(r"\bmy client|\bour client|for (a|my) client|мо(й|его|ему) клиент|для клиента|\bbroker\b|\bagent\b|"
+                         r"агент|брокер|agency|агентств", re.I)
+
+
+def known_agent(phone: str, row: dict | None, text: str) -> bool:
+    """Автоматически отвечаем только тем, про кого понятно, что это агент: из справочника/контактов агентов,
+    помечен брокером или сам пишет про своего клиента. Незнакомым — только через «ок» Аиды."""
+    from . import regroup
+    regroup._ensure()
+    with db.conn() as c:
+        if c.execute("SELECT 1 FROM rg_people WHERE phone=?", (phone,)).fetchone():
+            return True
+    return bool((row and row.get("role") == "broker") or _AGENT_HINT.search(text or ""))
+
+
+def _auto_quota() -> bool:
+    key = f"agent_auto:{time.strftime('%Y-%m-%d')}"
+    n = db.kv_get(key, 0) or 0
+    if n >= CFG.agent_auto_daily:
+        return False
+    db.kv_set(key, n + 1)
+    return True
 
 
 def detect(text: str) -> set[str]:
@@ -68,19 +93,20 @@ def handle(ev: dict, phone: str, row: dict | None) -> bool:
     db.kv_set(f"agent_req_text:{phone}", (pending + "\n" + ev["text"]).strip()[-1500:])
     if pending:
         return True  # дописывает к тому же запросу — карточка уже готовится/есть; текст учтён при правке
-    tg.spawn(_safe_build, phone, ev.get("name", ""), ev["text"])
+    tg.spawn(_safe_build, phone, ev.get("name", ""), ev["text"], known_agent(phone, row, ev["text"]))
     return True
 
 
-def _safe_build(phone: str, wa_name: str, text: str) -> None:
+def _safe_build(phone: str, wa_name: str, text: str, is_agent: bool = False) -> None:
     try:
-        build(phone, wa_name, text)
+        build(phone, wa_name, text, is_agent)
     except Exception as e:
         log.exception("agent request")
         tg.system(f"agent request failed for {phone}: {str(e)[:300]}")
 
 
-def reply_text(lang: str, first: str, project: str, sent_kinds: list[str], missing: list[str], writeup: str) -> str:
+def reply_text(lang: str, first: str, project: str, sent_kinds: list[str], missing: list[str], writeup: str,
+               offer: bool = False) -> str:
     hi = (f"Hi {first}," if first else "Hi,") if lang == "en" else (f"{first}, добрый день!" if first else "Добрый день!")
     if not project:
         return (f"{hi} sure! Which project do you need it for?" if lang == "en"
@@ -96,12 +122,17 @@ def reply_text(lang: str, first: str, project: str, sent_kinds: list[str], missi
     if missing:
         m = ", ".join(WORD[lang][k] for k in missing)
         parts.append(f"I'll send {m} shortly." if lang == "en" else f"Чуть позже пришлю: {m}.")
-    parts.append("Let me know if you need availability or a sales offer for your client." if lang == "en"
-                 else "Если нужно наличие или sales offer под клиента — напишите.")
+    if offer:  # sales offer готовит Аида сама — уточняем, под что
+        parts.append("For the sales offer: which unit type and budget is your client looking at? I'll prepare it "
+                     "and send it over shortly." if lang == "en"
+                     else "По sales offer: какой тип юнита и бюджет у клиента? Подготовлю и пришлю.")
+    else:
+        parts.append("Let me know if you need availability or a sales offer for your client." if lang == "en"
+                     else "Если нужно наличие или sales offer под клиента — напишите.")
     return "\n\n".join(parts)
 
 
-def build(phone: str, wa_name: str, text: str) -> int:
+def build(phone: str, wa_name: str, text: str, is_agent: bool = False) -> int:
     from . import materials, regroup
     _ensure()
     regroup._ensure()
@@ -114,7 +145,7 @@ def build(phone: str, wa_name: str, text: str) -> int:
     if folder:
         db.kv_set(f"agent_last_project:{phone}", folder)
         try:
-            files = materials.fetch(folder, kinds - {"info"})
+            files = materials.fetch(folder, kinds - {"info", "offer"})
             if "info" in kinds:
                 writeup = materials.cached_writeup(folder).get("client_text", "")
         except Exception as e:
@@ -128,13 +159,21 @@ def build(phone: str, wa_name: str, text: str) -> int:
     if missing and not note:
         note = "в папке не нашла: " + ", ".join(WORD["ru"][k] for k in missing)
     lang = "ru" if re.search(r"[а-яё]", text, re.I) else "en"
-    reply = reply_text(lang, name.split()[0] if name else "", project, got, missing, writeup)
+    offer = "offer" in kinds
+    if offer:
+        note = (note + "; " if note else "") + "просит sales offer — его готовишь ты"
+    reply = reply_text(lang, name.split()[0] if name else "", project, got, missing, writeup, offer)
     with db.conn() as c:
         rid = c.execute("INSERT INTO agent_reqs(phone,name,agency,text_in,kinds,project,files,reply,note) "
                         "VALUES(?,?,?,?,?,?,?,?,?)",
                         (phone, name, person.get("agency", ""), text[:1500], json.dumps(sorted(kinds)), project,
                          json.dumps(files, ensure_ascii=False), reply, note)).lastrowid
     post(rid)
+    # автомат: знакомый агент, проект понятен, всё запрошенное найдено, sales offer не просят
+    simple = bool(folder) and not missing and not offer and (files or writeup) and "не открылись" not in note
+    if CFG.agent_auto and CFG.wa_send and is_agent and simple and _auto_quota():
+        _set(rid, note=(note + "; " if note else "") + "🤖 отправлено автоматически")
+        approve(rid)
     return rid
 
 
