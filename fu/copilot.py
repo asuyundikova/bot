@@ -280,7 +280,7 @@ def queue_send(d: dict) -> None:
     if not CFG.wa_send:
         raise RuntimeError("отправка через мост выключена (FU_WA_SEND=0)")
     rec = {"ref": f"cp{d['id']}", "phone": d["phone"], "text": d["reply"], "approved_at": int(datetime.now().timestamp())}
-    with (wa_live.wa_dir() / "outbox.jsonl").open("a", encoding="utf-8") as f:
+    with wa_live.outbox_for(d["phone"]).open("a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     d["status"] = "queued"
     save(d)

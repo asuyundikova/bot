@@ -176,18 +176,13 @@ def cmd_wa_import(args):
                              f"ошибок {r['errors']}.\nДальше — /review"))
 
 
-def cmd_wa_relink(_args):
-    import shutil
-    import subprocess
+def cmd_wa_relink(args):
+    """/wa_relink — основной номер; /wa_relink 2 — второй."""
     from . import wa_live
-    auth = wa_live.wa_dir() / "auth"
-    shutil.rmtree(auth, ignore_errors=True)
-    (wa_live.wa_dir() / "browser.json").unlink(missing_ok=True)  # новая привязка — вариант подберётся заново
-    r = subprocess.run(["systemctl", "restart", "followup-wa"], capture_output=True, text=True)
-    if r.returncode != 0:
-        r = subprocess.run(["sudo", "-n", "systemctl", "restart", "followup-wa"], capture_output=True, text=True)
-    tg.send("🔗 Привязка сброшена, мост перезапущен — сейчас придёт код." if r.returncode == 0 else
-            "Привязку сбросила, но перезапустить мост не смогла: попроси агента на сервере `systemctl restart followup-wa`.")
+    inst = "2" if args and args[0].strip() == "2" else ""
+    ok = wa_live.relink(inst)
+    tg.send("🔗 Привязка сброшена, мост перезапущен — сейчас придёт код." if ok else
+            "Привязку сбросила, но перезапустить мост не смогла — напиши Claude «проверь сервер».")
 
 
 def cmd_ask(args):

@@ -126,3 +126,19 @@ def test_import_history(tmp_cfg, sent, monkeypatch):
 def test_similar():
     assert wa_live.similar("Привет, Олег! Как дела?", "привет олег как дела") == 1.0
     assert wa_live.similar("совсем другое", "Sobha Hartland tower") < 0.6
+
+
+def test_two_numbers_reply_goes_out_from_the_right_one(tmp_cfg, sent, monkeypatch):
+    monkeypatch.setattr(tmp_cfg, "wa_phone2", "971500000222")
+    d2 = tmp_cfg.data_dir / "wa2"
+    d2.mkdir(parents=True)
+    ev = msg(90, "971500000090", "Добрый день, пришлите SPA", kind="live")
+    (d2 / "events.jsonl").write_text(json.dumps({**ev, "inst": "2"}, ensure_ascii=False) + "\n", encoding="utf-8")
+    write(tmp_cfg, msg(91, "971500000091", "Hello", kind="live"))
+    r = wa_live.ingest(now=NOW)
+    assert r["new"] == 2
+    assert wa_live.outbox_for("971500000090") == d2 / "outbox.jsonl"            # писал на второй номер
+    assert wa_live.outbox_for("971500000091") == tmp_cfg.data_dir / "wa" / "outbox.jsonl"
+    assert wa_live.outbox_for("971500000999") == tmp_cfg.data_dir / "wa" / "outbox.jsonl"  # незнакомый — основной
+    assert len(wa_live._load_chat("971500000090")) == 1                         # переписки общие
+    assert wa_live.ingest(now=NOW)["new"] == 0

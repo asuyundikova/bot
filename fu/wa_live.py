@@ -19,10 +19,25 @@ log = logging.getLogger(__name__)
 LIVE_WINDOW = 2 * 3600  # сообщения моложе 2 часов считаем «сейчас»
 
 
-def wa_dir() -> Path:
-    d = CFG.data_dir / "wa"
-    (d / "chats").mkdir(parents=True, exist_ok=True)
+def wa_dir(inst: str = "") -> Path:
+    """Папка моста. inst='' — основной номер (data/wa), '2' — второй (data/wa2). Переписки общие: data/wa/chats."""
+    main = CFG.data_dir / "wa"
+    (main / "chats").mkdir(parents=True, exist_ok=True)
+    if not inst:
+        return main
+    d = CFG.data_dir / f"wa{inst}"
+    d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def instances() -> list[str]:
+    return [""] + (["2"] if CFG.wa_phone2 or (CFG.data_dir / "wa2" / "events.jsonl").exists() else [])
+
+
+def outbox_for(phone: str) -> Path:
+    """Отвечаем с того номера, на который человек писал (последним)."""
+    inst = db.kv_get(f"wa_via:{phone}", "") or ""
+    return wa_dir(inst if inst in instances() else "") / "outbox.jsonl"
 
 
 def _ensure_tables():
@@ -104,14 +119,22 @@ def _render(key: str) -> None:
 # ---------- приём событий ----------
 
 def ingest(now: float | None = None) -> dict:
-    """Забирает новые строки events.jsonl. Безопасно вызывать часто."""
+    """Забирает новые события всех мостов (основной номер и второй). Безопасно вызывать часто."""
+    total: dict = {"new": 0}
+    for inst in instances():
+        for k, v in _ingest_one(inst, now).items():
+            total[k] = (total.get(k, 0) + v) if isinstance(v, int) and not isinstance(v, bool) else v
+    return total
+
+
+def _ingest_one(inst: str, now: float | None = None) -> dict:
     _ensure_tables()
     CFG.ensure_dirs()
-    events = wa_dir() / "events.jsonl"
+    events = wa_dir(inst) / "events.jsonl"
     if not events.exists():
         return {"new": 0}
     now = now or datetime.now().timestamp()
-    offset = db.kv_get("wa_offset", 0) or 0
+    offset = db.kv_get(f"wa_offset{inst}", 0) or 0
     size = events.stat().st_size
     if size < offset:  # файл пересоздали
         offset = 0
@@ -138,9 +161,9 @@ def ingest(now: float | None = None) -> dict:
             with db.conn() as c:
                 c.execute("INSERT OR REPLACE INTO wa_name VALUES(?,?)", (ev["phone"], ev["name"]))
         elif t == "status":
-            db.kv_set("wa_status", ev)
+            db.kv_set(f"wa_status{inst}", ev)
         elif t == "history" and ev.get("isLatest"):
-            db.kv_set("wa_history_done", ev.get("ts"))
+            db.kv_set(f"wa_history_done{inst}", ev.get("ts"))
             stats["history_done"] = True
         elif t == "msg":
             msgs.append(ev)
@@ -161,6 +184,8 @@ def ingest(now: float | None = None) -> dict:
             f.write(json.dumps(ev, ensure_ascii=False) + "\n")
         touched.add(key)
         stats["new"] += 1
+        if ev["kind"] != "history" and key.isdigit():
+            db.kv_set(f"wa_via:{key}", inst)  # с какого номера идёт переписка — с него и отвечаем
         if ev.get("name") and not ev["fromMe"] and key.isdigit():
             with db.conn() as c:
                 c.execute("INSERT OR IGNORE INTO wa_name VALUES(?,?)", (key, ev["name"]))
@@ -171,7 +196,7 @@ def ingest(now: float | None = None) -> dict:
             _on_live(ev, key, stats)
     for key in touched:
         _render(key)
-    db.kv_set("wa_offset", offset)
+    db.kv_set(f"wa_offset{inst}", offset)
     if stats.get("history_done"):
         n = len(list((wa_dir() / "chats").glob("*.jsonl")))
         tg.system(f"WhatsApp history loaded: {n} chats")
@@ -299,11 +324,25 @@ def import_history(days: int = 365, min_messages: int = 3, limit: int | None = N
     return {"chats": len(chats), "added": added, "updated": updated, "errors": errors}
 
 
-def status() -> dict:
+def status(inst: str = "") -> dict:
     _ensure_tables()
-    st = db.kv_get("wa_status", {}) or {}
+    st = db.kv_get(f"wa_status{inst}", {}) or {}
     n = len(list((wa_dir() / "chats").glob("*.jsonl")))
     return {"state": st.get("state", "нет данных"), "code": st.get("code"), "error": st.get("error", ""),
             "qr": st.get("qr"), "browser": st.get("browser", ""), "version": st.get("version", ""),
             "since": datetime.fromtimestamp(st["ts"]).strftime("%Y-%m-%d %H:%M") if st.get("ts") else "",
-            "chats": n, "history_done": bool(db.kv_get("wa_history_done"))}
+            "chats": n, "history_done": bool(db.kv_get(f"wa_history_done{inst}"))}
+
+
+def relink(inst: str = "") -> bool:
+    """Сбросить привязку моста и перезапустить его: код привязки придёт в Telegram."""
+    import shutil
+    import subprocess
+    d = wa_dir(inst)
+    shutil.rmtree(d / "auth", ignore_errors=True)
+    (d / "browser.json").unlink(missing_ok=True)  # вариант подключения подберётся заново
+    unit = f"followup-wa{inst}"
+    r = subprocess.run(["systemctl", "restart", unit], capture_output=True, text=True)
+    if r.returncode != 0:
+        r = subprocess.run(["sudo", "-n", "systemctl", "restart", unit], capture_output=True, text=True)
+    return r.returncode == 0

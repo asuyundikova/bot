@@ -567,7 +567,7 @@ def queue_send(key: str) -> None:
     t = get(key)
     rec = {"ref": f"cg{t['phone']}", "phone": t["phone"], "text": t["text"],
            "approved_at": int(datetime.now().timestamp())}
-    with (wa_live.wa_dir() / "outbox.jsonl").open("a", encoding="utf-8") as f:
+    with wa_live.outbox_for(t["phone"]).open("a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     update(key, status="queued")
 

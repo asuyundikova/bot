@@ -227,7 +227,7 @@ def approve(rid: int) -> None:
         return
     rec = {"ref": f"ar{rid}", "phone": r["phone"], "text": r["reply"], "approved_at": int(time.time()),
            "files": [{"path": f["path"], "name": f["name"]} for f in json.loads(r["files"] or "[]")]}
-    with (wa_live.wa_dir() / "outbox.jsonl").open("a", encoding="utf-8") as f:
+    with wa_live.outbox_for(r["phone"]).open("a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     _set(rid, status="queued")
     refresh(rid)

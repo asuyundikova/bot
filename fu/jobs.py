@@ -150,6 +150,14 @@ def _park_regroup():
     return f"Напоминание про группы поставлено на {r['at'][:16].replace('T', ' ')}"
 
 
+def _relink(inst):
+    def run():
+        from . import wa_live
+        return f"WhatsApp{inst or ''}: привязка сброшена, код отправлен в Telegram" if wa_live.relink(inst) \
+            else f"WhatsApp{inst or ''}: мост не перезапустился"
+    return run
+
+
 JOBS = {
     "crm_sync": ("Обновить список из CRM", _crm_sync, lambda: CFG.crm_enabled),
     "news": ("Собрать новости", _news, lambda: True),
@@ -158,6 +166,8 @@ JOBS = {
     "queue": ("Собрать очередь follow-up", _queue, lambda: True),
     "report": ("Отчёт о состоянии", _report, lambda: True),
     "demo": ("Примеры карточек", _demo, lambda: True),
+    "wa_relink": ("Привязать WhatsApp заново (основной номер)", _relink(""), lambda: CFG.wa_enabled),
+    "wa2_relink": ("Привязать второй номер WhatsApp", _relink("2"), lambda: bool(CFG.wa_phone2)),
     "acceptance": ("Приёмочные тесты аналитика", _acceptance, lambda: True),
     "find_exports": ("Поиск выгрузки ChatGPT", _find_exports, lambda: True),
     "park_regroup": ("Напоминание: группы агентств", _park_regroup, lambda: True),

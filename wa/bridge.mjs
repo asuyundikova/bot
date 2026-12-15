@@ -1,5 +1,5 @@
 // WhatsApp-мост: связанное устройство (как WhatsApp на компьютере). Читает личные чаты.
-// v4: отправка файлов из data/materials (ответы агентам); служебные сообщения — в data/system.log; в Telegram только код/QR привязки
+// v5: второй номер (FU_WA_INSTANCE=2 -> data/wa2, FU_WA_PHONE2); v4: отправка файлов из data/materials (ответы агентам); служебные сообщения — в data/system.log; в Telegram только код/QR привязки
 // Отправляет ТОЛЬКО то, что Аида подтвердила двумя нажатиями в Telegram (data/wa/outbox.jsonl), с лимитами.
 // Не ставит «прочитано», не показывает «в сети», не трогает группы, не делает рассылок.
 // Пишет сообщения и историю в data/wa/events.jsonl — их забирает Python (fu/wa_live.py).
@@ -13,10 +13,12 @@ import { toRecord, pnDigits, canSend, safeFiles } from './extract.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 loadEnv(path.join(ROOT, '.env'))
-const DATA = path.join(ROOT, 'data', 'wa')
+const INST = (process.env.FU_WA_INSTANCE || '').replace(/[^0-9]/g, '') // '' — основной номер, '2' — второй
+const DATA = path.join(ROOT, 'data', 'wa' + INST)
 const AUTH = path.join(DATA, 'auth')
 const EVENTS = path.join(DATA, 'events.jsonl')
-const PHONE = (process.env.FU_WA_PHONE || '').replace(/\D/g, '')
+const PHONE = (process.env['FU_WA_PHONE' + INST] || '').replace(/\D/g, '')
+const WHO = PHONE ? `+${PHONE}` : (INST ? `номер ${INST}` : 'основной номер')
 const OUTBOX = path.join(DATA, 'outbox.jsonl')
 const PAIR_MODE = process.env.FU_WA_PAIR || 'code' // code | qr
 const MAX_PAIR = 3
@@ -36,11 +38,11 @@ function loadEnv (file) {
 }
 
 function syslog (text) {  // служебное — в журнал сервера, не в чат Аиды
-  try { fs.appendFileSync(path.join(ROOT, 'data', 'system.log'), `${new Date().toISOString().slice(0, 16).replace('T', ' ')} wa: ${text.replace(/\n/g, ' | ')}\n`) } catch {}
+  try { fs.appendFileSync(path.join(ROOT, 'data', 'system.log'), `${new Date().toISOString().slice(0, 16).replace('T', ' ')} wa${INST}: ${text.replace(/\n/g, ' | ')}\n`) } catch {}
 }
 
 function emit (rec) {
-  fs.appendFileSync(EVENTS, JSON.stringify(rec) + '\n')
+  fs.appendFileSync(EVENTS, JSON.stringify(INST ? { ...rec, inst: INST } : rec) + '\n')
 }
 
 async function tg (text) {
@@ -187,8 +189,8 @@ async function start () {
           await new Promise(r => setTimeout(r, 2000)) // сокет должен успеть установить соединение
           const code = await sock.requestPairingCode(PHONE)
           sentCode = true
-          await tg(`🔗 <b>Привязка WhatsApp</b> (попытка ${pairAttempts + 1} из ${MAX_PAIR})\nКод: <code>${code}</code>\n\n` +
-            'На телефоне: WhatsApp Business → Настройки → Связанные устройства → Привязка устройства → ' +
+          await tg(`🔗 <b>Привязка WhatsApp для ${WHO}</b> (попытка ${pairAttempts + 1} из ${MAX_PAIR})\nКод: <code>${code}</code>\n\n` +
+            `На телефоне, в WhatsApp с номером ${WHO}: Настройки → Связанные устройства → Привязка устройства → ` +
             '«Привязать по номеру телефона» → введи код. Действует ~1 минуту.')
         } catch (e) {
           syslog('⚠️ Код привязки не получился (' + e.message + '), присылаю QR.')
@@ -197,7 +199,7 @@ async function start () {
       if (!sentCode) {
         try {
           const png = await QRCode.toBuffer(qr, { width: 512, margin: 2 })
-          await tgPhoto(png, '🔗 Привязка WhatsApp: на телефоне WhatsApp Business → Связанные устройства → ' +
+          await tgPhoto(png, `🔗 Привязка WhatsApp для ${WHO}: на телефоне, в WhatsApp с этим номером → Связанные устройства → ` +
             'Привязка устройства → отсканируй этот QR (с экрана компьютера). Действует ~1 минуту.')
         } catch (e) { syslog('❌ Не получилось отправить QR: ' + e.message) }
       }
@@ -209,7 +211,7 @@ async function start () {
       if (!savedBrowser()) fs.writeFileSync(BROWSER_FILE, JSON.stringify(browserNow())) // запомнили вариант привязки
       currentSock = sock
       emit({ t: 'status', state: 'open', ts: Math.floor(Date.now() / 1000) })
-      syslog('✅ WhatsApp подключён. Читаю личные чаты; отправляю только то, что ты подтвердишь в боте.')
+      await tg(`✅ WhatsApp ${WHO} подключён.`); syslog('✅ WhatsApp подключён. Читаю личные чаты; отправляю только то, что ты подтвердишь в боте.')
     }
     if (connection === 'close') {
       currentSock = null

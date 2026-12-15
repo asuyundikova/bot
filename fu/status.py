@@ -7,7 +7,7 @@ from datetime import datetime
 
 from .config import CFG, ROOT
 
-UNITS = ["followup-bot.service", "followup-wa.service", "followup-news.timer", "followup-queue.timer",
+UNITS = ["followup-bot.service", "followup-wa.service", "followup-wa2.service", "followup-news.timer", "followup-queue.timer",
          "followup-crm-sync.timer", "followup-crm-watch.timer", "followup-crm-evening.timer",
          "followup-autodeploy.timer", "followup-report.timer"]
 _MASK = [
@@ -81,6 +81,10 @@ def build() -> str:
         w = wa_live.status()
         lines.append(f"- WhatsApp: {w['state']} {w['code'] or ''} с {w['since']}, чатов {w['chats']}, "
                      f"история {'загружена' if w['history_done'] else 'нет'}")
+        if CFG.wa_phone2:
+            w2 = wa_live.status("2")
+            lines.append(f"- WhatsApp, второй номер: {w2['state']} {w2['code'] or ''} с {w2['since']}; "
+                         f"ошибка: {mask(str(w2.get('error') or ''))}")
         if w["state"] != "open":
             lines.append(f"  - ошибка: {mask(str(w.get('error') or ''))}; дошло до кода/QR: {w.get('qr')}; "
                          f"вариант: {w.get('browser')}; версия WA: {w.get('version')}")

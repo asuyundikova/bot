@@ -54,6 +54,7 @@ class Config:
 
     # WhatsApp-мост (только чтение): wa/bridge.mjs
     wa_enabled: bool = os.environ.get("FU_WA_ENABLED", "0") == "1"
+    wa_phone2: str = os.environ.get("FU_WA_PHONE2", "")  # второй номер WhatsApp (мост followup-wa2), пусто — нет
     wa_history_days: int = int(os.environ.get("FU_WA_HISTORY_DAYS", "365"))
 
     # Помощник в реальном времени

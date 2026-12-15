@@ -34,6 +34,13 @@ done
 $SUDO systemctl daemon-reload
 TIMERS=$(cd deploy && ls followup-*.timer)
 $SUDO systemctl enable --now followup-bot.service $TIMERS
+WA_PHONE2="$(grep -E '^FU_WA_PHONE2=' .env | cut -d= -f2 || true)"
+if [ "$WA_ENABLED" = "1" ] && [ -n "$WA_PHONE2" ]; then  # второй номер
+  $SUDO systemctl enable followup-wa2.service
+  if [ "${WA_RESTART:-0}" = "1" ] || ! systemctl is-active --quiet followup-wa2.service; then
+    $SUDO systemctl restart followup-wa2.service
+  fi
+fi
 if [ "$WA_ENABLED" = "1" ]; then
   $SUDO systemctl enable followup-wa.service
   # перезапуск рвёт сессию WhatsApp — только если мост не работает или поменялся его код (WA_RESTART=1)

@@ -1,0 +1,19 @@
+[Unit]
+Description=Follow-up: WhatsApp bridge, second number
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__/wa
+Environment=HOME=__HOME__
+Environment=PATH=__PATH__
+Environment=FU_WA_INSTANCE=2
+ExecStart=/usr/bin/env node bridge.mjs
+# выход 0 = отвязали/нет номера: не перезапускаем в цикле, ждём /wa_relink
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
