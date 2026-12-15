@@ -1,5 +1,5 @@
 // WhatsApp-мост: связанное устройство (как WhatsApp на компьютере). Читает личные чаты.
-// v6: сначала вариант Chrome (он проходит), 4 попытки, 401 до привязки не считается отвязкой; v5: второй номер (FU_WA_INSTANCE=2 -> data/wa2, FU_WA_PHONE2); v4: отправка файлов из data/materials (ответы агентам); служебные сообщения — в data/system.log; в Telegram только код/QR привязки
+// v7: каждая попытка привязки — с чистыми ключами и вариантом Chrome (остальные WhatsApp отклоняет); v6: сначала вариант Chrome (он проходит), 4 попытки, 401 до привязки не считается отвязкой; v5: второй номер (FU_WA_INSTANCE=2 -> data/wa2, FU_WA_PHONE2); v4: отправка файлов из data/materials (ответы агентам); служебные сообщения — в data/system.log; в Telegram только код/QR привязки
 // Отправляет ТОЛЬКО то, что Аида подтвердила двумя нажатиями в Telegram (data/wa/outbox.jsonl), с лимитами.
 // Не ставит «прочитано», не показывает «в сети», не трогает группы, не делает рассылок.
 // Пишет сообщения и историю в data/wa/events.jsonl — их забирает Python (fu/wa_live.py).
@@ -23,7 +23,7 @@ const OUTBOX = path.join(DATA, 'outbox.jsonl')
 const PAIR_MODE = process.env.FU_WA_PAIR || 'code' // code | qr
 const MAX_PAIR = 4
 // разные способы представиться: WhatsApp иногда сразу рвёт соединение (428) для одного и пускает другой
-const BROWSERS = (process.env.FU_WA_BROWSER || 'ubuntu:Chrome,macOS:Chrome,macOS:Desktop').split(',').map(b => b.split(':'))
+const BROWSERS = (process.env.FU_WA_BROWSER || 'ubuntu:Chrome').split(',').map(b => b.split(':'))
 const SEND_STATE = path.join(DATA, 'send-state.json')
 const SEND_CFG = { enabled: process.env.FU_WA_SEND === '1', minGapSec: 25, dailyMax: Number(process.env.FU_WA_SEND_DAILY || 40) }
 const logger = pino({ level: process.env.FU_WA_LOG || 'warn' })
@@ -226,6 +226,8 @@ async function start () {
         process.exit(0)
       }
       if (!state.creds.registered && code !== DisconnectReason.restartRequired) {
+        // неудачная попытка оставляет «полупривязанные» ключи, и следующую WhatsApp отклоняет (401) — начинаем с чистых
+        try { fs.rmSync(AUTH, { recursive: true, force: true }); fs.mkdirSync(AUTH, { recursive: true }) } catch {}
         pairAttempts++
         if (pairAttempts >= MAX_PAIR) {
           // не долбим серверы WhatsApp попытками — это само по себе повод для блокировки
