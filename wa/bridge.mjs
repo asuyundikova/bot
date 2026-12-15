@@ -1,5 +1,5 @@
 // WhatsApp-мост: связанное устройство (как WhatsApp на компьютере). Читает личные чаты.
-// v5: второй номер (FU_WA_INSTANCE=2 -> data/wa2, FU_WA_PHONE2); v4: отправка файлов из data/materials (ответы агентам); служебные сообщения — в data/system.log; в Telegram только код/QR привязки
+// v6: сначала вариант Chrome (он проходит), 4 попытки, 401 до привязки не считается отвязкой; v5: второй номер (FU_WA_INSTANCE=2 -> data/wa2, FU_WA_PHONE2); v4: отправка файлов из data/materials (ответы агентам); служебные сообщения — в data/system.log; в Telegram только код/QR привязки
 // Отправляет ТОЛЬКО то, что Аида подтвердила двумя нажатиями в Telegram (data/wa/outbox.jsonl), с лимитами.
 // Не ставит «прочитано», не показывает «в сети», не трогает группы, не делает рассылок.
 // Пишет сообщения и историю в data/wa/events.jsonl — их забирает Python (fu/wa_live.py).
@@ -21,9 +21,9 @@ const PHONE = (process.env['FU_WA_PHONE' + INST] || '').replace(/\D/g, '')
 const WHO = PHONE ? `+${PHONE}` : (INST ? `номер ${INST}` : 'основной номер')
 const OUTBOX = path.join(DATA, 'outbox.jsonl')
 const PAIR_MODE = process.env.FU_WA_PAIR || 'code' // code | qr
-const MAX_PAIR = 3
+const MAX_PAIR = 4
 // разные способы представиться: WhatsApp иногда сразу рвёт соединение (428) для одного и пускает другой
-const BROWSERS = (process.env.FU_WA_BROWSER || 'macOS:Desktop,ubuntu:Chrome,macOS:Chrome').split(',').map(b => b.split(':'))
+const BROWSERS = (process.env.FU_WA_BROWSER || 'ubuntu:Chrome,macOS:Chrome,macOS:Desktop').split(',').map(b => b.split(':'))
 const SEND_STATE = path.join(DATA, 'send-state.json')
 const SEND_CFG = { enabled: process.env.FU_WA_SEND === '1', minGapSec: 25, dailyMax: Number(process.env.FU_WA_SEND_DAILY || 40) }
 const logger = pino({ level: process.env.FU_WA_LOG || 'warn' })
@@ -220,7 +220,7 @@ async function start () {
       const why = (err?.message || '').slice(0, 160)
       emit({ t: 'status', state: 'close', code, error: why, registered: !!state.creds.registered, qr: !!pairingAsked, browser: browserNow()[0] + '/' + browserNow()[1], version: waVersion ? waVersion.join('.') : 'bundled', ts: Math.floor(Date.now() / 1000) })
       console.error(`connection closed: code=${code} registered=${!!state.creds.registered} qr_seen=${pairingAsked} browser=${browserNow().join('/')} ${why}`)
-      if (code === DisconnectReason.loggedOut) {
+      if (code === DisconnectReason.loggedOut && state.creds.registered) { // до привязки 401 — просто неудачная попытка
         syslog('⚠️ WhatsApp отвязан (вышли из «Связанных устройств» или долго не было телефона). ' +
           'Чтобы привязать снова: /wa_relink в боте.')
         process.exit(0)

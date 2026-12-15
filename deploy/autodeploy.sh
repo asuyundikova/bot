@@ -40,14 +40,17 @@ if ! git fetch -q origin "$BRANCH" 2>/tmp/fu-fetch.err; then
   exit 0
 fi
 LOCAL="$(git rev-parse HEAD)"; REMOTE="$(git rev-parse "origin/$BRANCH")"
-[ "$LOCAL" = "$REMOTE" ] && { run_requests; exit 0; }
-# на сервере есть свои коммиты, а нового из GitHub нет: тихо пробуем отправить их (резервная копия) и всё
-if git merge-base --is-ancestor "$REMOTE" "$LOCAL"; then
-  bash deploy/backup.sh >/dev/null 2>&1 || true
-  run_requests
-  exit 0
-fi
-if ! git merge --ff-only -q "origin/$BRANCH" 2>/tmp/fu-deploy.err; then
+# какой коммит реально установлен (службы, зависимости). Код мог прийти и через merge в backup.sh — тогда
+# HEAD уже новый, а установка не запускалась: сверяемся с отметкой, а не только с GitHub.
+MARK="$DIR/data/.installed-commit"; mkdir -p "$DIR/data"
+INSTALLED="$(cat "$MARK" 2>/dev/null || true)"
+if [ "$LOCAL" = "$REMOTE" ] || git merge-base --is-ancestor "$REMOTE" "$LOCAL"; then
+  if [ "$INSTALLED" = "$LOCAL" ]; then
+    [ "$LOCAL" = "$REMOTE" ] || bash deploy/backup.sh >/dev/null 2>&1 || true
+    run_requests
+    exit 0
+  fi
+elif ! git merge --ff-only -q "origin/$BRANCH" 2>/tmp/fu-deploy.err; then
   # правки на сервере конфликтуют с GitHub: не застреваем — сохраняем их в отдельную ветку и берём версию из GitHub
   SAVE="server-edits-$(date +%Y%m%d-%H%M)"
   git add -A 2>/dev/null
@@ -59,12 +62,14 @@ if ! git merge --ff-only -q "origin/$BRANCH" 2>/tmp/fu-deploy.err; then
   CHANGED="$(git diff --name-only "$LOCAL" HEAD)"
   alert_once conflict "⚠️ Правки кода, сделанные прямо на сервере, конфликтовали с GitHub. Я их сохранила $WHERE и поставила версию из GitHub — обновление продолжается."
 fi
-CHANGED="$(git diff --name-only "$LOCAL" HEAD)"
+BASE="${INSTALLED:-$LOCAL}"; git cat-file -e "$BASE" 2>/dev/null || BASE="$LOCAL"
+CHANGED="$(git diff --name-only "$BASE" HEAD)"
 WA_RESTART=0; echo "$CHANGED" | grep -q '^wa/' && WA_RESTART=1
 WA_RESTART=$WA_RESTART INSTALL_QUIET=1 bash deploy/install.sh >/tmp/fu-deploy.log 2>&1
 RC=$?
 SUBJ="$(git log -1 --format=%s)"
 if [ $RC -eq 0 ]; then
+  git rev-parse HEAD > "$MARK"
   notify "🔄 Обновлено до $(git rev-parse --short HEAD): $SUBJ"
   run_requests
 else
