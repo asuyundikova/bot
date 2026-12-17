@@ -347,6 +347,7 @@ def relink(inst: str = "") -> bool:
     d = wa_dir(inst)
     shutil.rmtree(d / "auth", ignore_errors=True)
     (d / "browser.json").unlink(missing_ok=True)  # вариант подключения подберётся заново
+    (d / "relink-requested").write_text("1")  # без этого флага мост сам привязку не запрашивает
     unit = f"followup-wa{inst}"
     r = subprocess.run(["systemctl", "restart", unit], capture_output=True, text=True)
     if r.returncode != 0:
