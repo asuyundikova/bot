@@ -81,6 +81,12 @@ def build() -> str:
         w = wa_live.status()
         lines.append(f"- WhatsApp: {w['state']} {w['code'] or ''} с {w['since']}, чатов {w['chats']}, "
                      f"история {'загружена' if w['history_done'] else 'нет'}")
+        try:
+            from . import regroup
+            lines.append(f"- Группы WhatsApp, где состоит номер: {len(regroup.joined_groups())}; "
+                         f"возврат в группы: {regroup.stats()} (joined = уже в группе)")
+        except Exception as e:
+            lines.append(f"- группы: {mask(str(e))[:120]}")
         if CFG.wa_phone2:
             w2 = wa_live.status("2")
             lines.append(f"- WhatsApp, второй номер: {w2['state']} {w2['code'] or ''} с {w2['since']}; "

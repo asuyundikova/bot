@@ -88,7 +88,7 @@ def _extract_tool_result(stream: str, full_tool: str):
                                                      " — коннектор CRM не подключён к Claude Code на сервере?"))
 
 
-def call(short: str, args: dict | None = None, timeout: int = 180) -> dict:
+def call(short: str, args: dict | None = None, timeout: int = 180, _retry: bool = False) -> dict:
     if short in NEVER_TOOLS or short not in READ_TOOLS | WRITE_TOOLS:
         raise CRMError(f"инструмент {short} боту запрещён")
     full = tool_name(short)
@@ -104,7 +104,12 @@ def call(short: str, args: dict | None = None, timeout: int = 180) -> dict:
             proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=tmp)
         except subprocess.TimeoutExpired as e:
             raise CRMError(f"{short}: таймаут") from e
-    return _extract_tool_result(proc.stdout, full)
+    try:
+        return _extract_tool_result(proc.stdout, full)
+    except CRMError:
+        if _retry:
+            raise
+        return call(short, args, timeout, _retry=True)  # модель иногда отвечает, не вызвав инструмент — пробуем ещё раз
 
 
 # ---------- чтение ----------
