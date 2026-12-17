@@ -40,7 +40,10 @@ SCHEMA = {
                 "type": {"type": "string", "enum": ["run_jobs", "analyze_client", "crm_note", "crm_status",
                                                     "set_pick_mode", "regroup_import", "regroup_settings",
                                                     "email_lead", "remind", "materials_link", "project_pack",
-                                                    "repost_cards", "clean_chat"]},
+                                                    "repost_cards", "clean_chat", "mail_import", "mail_template",
+                                                    "mail_settings", "mail_test", "mail_unsub", "mail_status"]},
+                "subject": {"type": "string", "description": "mail_template: тема письма"},
+                "email": {"type": "string", "description": "mail_unsub: адрес, который просил не писать"},
                 "title": {"type": "string", "description": "remind: о чём напомнить (коротко)"},
                 "when": {"type": "string", "description": "remind: ГГГГ-ММ-ДДTЧЧ:ММ по Дубаю; пусто — завтра 10:00"},
                 "path": {"type": "string", "description": "regroup_import: путь к присланному файлу "
@@ -91,6 +94,11 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
 - repost_cards — «пришли актуальные карточки»: заново прислать только то, что ждёт действия (follow-up, агенты
   по группам, ответы помощника). clean_chat — «очисти чат»: стереть сообщения за последние 48 часов (старше Telegram
   не даёт) и прислать актуальные карточки. В answer для этих действий — пусто.
+- Email-рассылка агентствам с почты Samana: mail_import (path — присланный Excel/CSV с агентствами);
+  mail_template (subject, text — текст письма, {agency} подставит название; lang en/ru); mail_test — письмо самой
+  Аиде; mail_settings (active=true «запусти рассылку» / false «пауза», daily — писем в день, по умолчанию 20, первая
+  партия 5); mail_unsub (email — «этот просил не писать»); mail_status. Каждую партию Аида подтверждает кнопкой.
+  Ящик подключается сообщением боту «почта адрес пароль» — его обрабатывает код, ты пароль не видишь и не спрашиваешь.
 - remind (title, when, text = что сказать при возврате) — «напомни мне вернуться к этому»: в боте придёт
   сообщение с кнопкой «↩️ Вернуться к этому».
 Запрещено: отправлять сообщения в WhatsApp, писать в CRM мимо actions, удалять данные без явной просьбы, показывать \
@@ -261,6 +269,30 @@ def apply(actions: list[dict]) -> None:
                 materials.project_pack(a["text"])
             except Exception as e:
                 tg.send(f"⚠️ {tg.esc(str(e))[:800]}")
+        elif t and t.startswith("mail_"):
+            from . import mailout
+            if t == "mail_import" and a.get("path"):
+                r = mailout.import_file(a["path"])
+                tg.send(f"📧 База для писем: адресов в файле {r['found']}, новых {r['added']}. В очереди {r.get('todo', 0)}.")
+            elif t == "mail_template" and a.get("text"):
+                left = mailout.set_template(a.get("subject") or "", a["text"], a.get("lang") or "en")
+                tg.send("📧 Текст письма сохранён." + (" Не заполнено: " + tg.esc(", ".join(left)) if left else
+                                                      " Скажи «пришли тестовое письмо», чтобы посмотреть его у себя."))
+            elif t == "mail_settings":
+                st = mailout.set_settings(active=a.get("active"), daily=a.get("daily"))
+                why = mailout.ready()
+                tg.send(f"📧 Рассылка: {'запущена' if st.get('active') else 'на паузе'}, до {st.get('daily', 20)} писем в день."
+                        + (f"\nПока не стартует: {tg.esc(why)}" if why else ""))
+            elif t == "mail_test":
+                try:
+                    tg.send("📧 " + tg.esc(mailout.send_test()))
+                except Exception as e:
+                    tg.send(f"❌ Тестовое письмо не ушло: {tg.esc(str(e))[:300]}")
+            elif t == "mail_unsub" and a.get("email"):
+                mailout.unsubscribe(a["email"])
+                tg.send(f"📧 {tg.esc(a['email'])} больше не получит писем.")
+            elif t == "mail_status":
+                tg.send(f"📧 Рассылка: {tg.esc(str(mailout.stats()))}; готовность: {tg.esc(mailout.ready() or 'всё готово')}")
         elif t == "repost_cards":
             from . import chatclean
             chatclean.repost_cards()

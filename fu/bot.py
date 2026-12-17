@@ -355,9 +355,46 @@ def connect_leads_bot(token: str, msg: dict) -> None:
     start_leads_bot()
 
 
+_MAILBOX_RX = re.compile(r"^(?:почта|ящик|mail)\s*:?\s*([\w.+-]+@[\w.-]+\.[a-z]{2,})\s+(\S{6,})(?:\s+([\w.-]+\.[a-z]{2,}))?\s*$",
+                         re.I)
+
+
+def connect_mailbox(m, msg: dict) -> None:
+    """«почта адрес пароль [сервер]» — сохраняет ящик для рассылки в .env, стирает сообщение, проверяет вход.
+    В ИИ и в GitHub пароль не попадает."""
+    from . import mailout
+    from .config import ROOT
+    try:
+        tg.api("deleteMessage", chat_id=msg["chat"]["id"], message_id=msg["message_id"])
+    except Exception:
+        pass
+    vals = {"FU_MAIL_USER": m.group(1), "FU_MAIL_PASS": m.group(2)}
+    if m.group(3):
+        vals["FU_MAIL_HOST"] = m.group(3)
+    env = ROOT / ".env"
+    lines = [l for l in (env.read_text(encoding="utf-8").splitlines() if env.exists() else [])
+             if l.split("=", 1)[0] not in vals]
+    env.write_text("\n".join(lines + [f"{k}={v}" for k, v in vals.items()]) + "\n", encoding="utf-8")
+    env.chmod(0o600)
+    CFG.mail_user, CFG.mail_pass = vals["FU_MAIL_USER"], vals["FU_MAIL_PASS"]
+    CFG.mail_host = vals.get("FU_MAIL_HOST", CFG.mail_host)
+    err = mailout.check_login()
+    if err:
+        tg.send(f"Ящик {tg.esc(CFG.mail_user)} сохранила (сообщение с паролем стёрла), но войти не получилось: "
+                f"<i>{tg.esc(err)}</i>\nСкорее всего, нужен «пароль приложения» или IT Samana должны разрешить "
+                "отправку программой (SMTP). Перешли им этот текст ошибки.")
+    else:
+        tg.send(f"✅ Ящик {tg.esc(CFG.mail_user)} подключён, сообщение с паролем стёрла. "
+                "Скажи «пришли тестовое письмо» — отправлю письмо тебе самой.")
+
+
 def on_text(msg):
     text = (msg.get("text") or "").strip()
     chat_id = msg["chat"]["id"]
+    mb = _MAILBOX_RX.match(text)
+    if mb:  # пароль ящика — обрабатывает код, ассистенту (ИИ) не передаём
+        connect_mailbox(mb, msg)
+        return
     m = _TOKEN_RX.search(text)
     if m:  # токен бота — обрабатывает код, ассистенту (ИИ) не передаём
         connect_leads_bot(m.group(1), msg)
@@ -530,6 +567,18 @@ def on_callback(cq):
         prompt = reminders.act(int(ident), action)
         if prompt:
             assistant.handle(prompt)
+    elif kind == "ml":  # рассылка агентствам: партия
+        from . import mailout
+        n = int(ident)
+        if action == "send":
+            run_bg("Отправляю партию писем", lambda: mailout.send_batch(n),
+                   lambda r: tg.send(f"📧 Партия {n}: отправлено {r['sent']}"
+                                     + (f", не ушло {r['failed']}" if r["failed"] else "")))
+        elif action in ("skip", "pause"):
+            mailout.release(n)
+            if action == "pause":
+                mailout.set_settings(active=False)
+            tg.send("Ок, сегодня не отправляю." if action == "skip" else "⏸ Рассылка на паузе. Скажи «продолжи рассылку».")
     elif kind == "q":  # запрос агента: материалы
         from . import agent_req
         rid = int(ident)
@@ -670,9 +719,10 @@ def wa_loop():
         try:
             wa_live.ingest()
             copilot.tick()
-            from . import regroup, reminders
+            from . import mailout, regroup, reminders
             regroup.tick()
             reminders.tick()
+            mailout.tick()
         except Exception:
             log.error("wa ingest: %s", traceback.format_exc())
         time.sleep(20)

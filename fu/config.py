@@ -76,6 +76,13 @@ class Config:
     agent_auto: bool = os.environ.get("FU_AGENT_AUTO", "1") == "1"
     agent_auto_daily: int = int(os.environ.get("FU_AGENT_AUTO_DAILY", "15"))
 
+    # Почта для рассылки агентствам (корпоративный ящик; пароль приложения — только в .env)
+    mail_user: str = os.environ.get("FU_MAIL_USER", "")
+    mail_pass: str = os.environ.get("FU_MAIL_PASS", "")
+    mail_host: str = os.environ.get("FU_MAIL_HOST", "smtp.office365.com")
+    mail_port: int = int(os.environ.get("FU_MAIL_PORT", "587"))
+    mail_from_name: str = os.environ.get("FU_MAIL_FROM_NAME", "Aida Suyundikova")
+
     # Правила follow-up (жёсткие, проверяются кодом)
     min_days_between: int = int(os.environ.get("FU_MIN_DAYS", "7"))
     batch_size: int = int(os.environ.get("FU_BATCH", "10"))
