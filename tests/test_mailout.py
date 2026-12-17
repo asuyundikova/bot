@@ -129,4 +129,5 @@ def test_mailbox_message_handled_by_code_only(env, tmp_cfg, monkeypatch, tmp_pat
     assert "подключён" in out[-1][0] and "S3cret" not in json.dumps(out, ensure_ascii=False)
     bot.handle({"update_id": 2, "message": {"message_id": 6, "from": {"id": 1}, "chat": {"id": 1},
                                             "text": "почта aida@samana.example wrong"}})
-    assert got == []  # короткий «пароль» не совпал с форматом? — в ИИ всё равно не ушло бы; проверяем ниже отдельно
+    assert got == []                                   # и короткий пароль в ИИ не уходит
+    assert "войти не получилось" in out[-1][0] and "535" in out[-1][0]

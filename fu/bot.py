@@ -355,7 +355,7 @@ def connect_leads_bot(token: str, msg: dict) -> None:
     start_leads_bot()
 
 
-_MAILBOX_RX = re.compile(r"^(?:почта|ящик|mail)\s*:?\s*([\w.+-]+@[\w.-]+\.[a-z]{2,})\s+(\S{6,})(?:\s+([\w.-]+\.[a-z]{2,}))?\s*$",
+_MAILBOX_RX = re.compile(r"^(?:почта|ящик|mail)\s*:?\s*([\w.+-]+@[\w.-]+\.[a-z]{2,})\s+(\S+)(?:\s+([\w.-]+\.[a-z]{2,}))?\s*$",
                          re.I)
 
 
