@@ -167,6 +167,12 @@ def _ingest_one(inst: str, now: float | None = None) -> dict:
             stats["history_done"] = True
         elif t == "msg":
             msgs.append(ev)
+        elif t == "groups":
+            from . import regroup
+            try:
+                regroup.set_joined_groups(ev.get("subjects") or [], inst)
+            except Exception as e:
+                log.warning("groups: %s", e)
         elif t == "sent":
             from . import copilot
             try:

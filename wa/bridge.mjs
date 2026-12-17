@@ -1,5 +1,5 @@
 // WhatsApp-мост: связанное устройство (как WhatsApp на компьютере). Читает личные чаты.
-// v7: каждая попытка привязки — с чистыми ключами и вариантом Chrome (остальные WhatsApp отклоняет); v6: сначала вариант Chrome (он проходит), 4 попытки, 401 до привязки не считается отвязкой; v5: второй номер (FU_WA_INSTANCE=2 -> data/wa2, FU_WA_PHONE2); v4: отправка файлов из data/materials (ответы агентам); служебные сообщения — в data/system.log; в Telegram только код/QR привязки
+// v8: названия групп номера (t:'groups'); v7: каждая попытка привязки — с чистыми ключами и вариантом Chrome (остальные WhatsApp отклоняет); v6: сначала вариант Chrome (он проходит), 4 попытки, 401 до привязки не считается отвязкой; v5: второй номер (FU_WA_INSTANCE=2 -> data/wa2, FU_WA_PHONE2); v4: отправка файлов из data/materials (ответы агентам); служебные сообщения — в data/system.log; в Telegram только код/QR привязки
 // Отправляет ТОЛЬКО то, что Аида подтвердила двумя нажатиями в Telegram (data/wa/outbox.jsonl), с лимитами.
 // Не ставит «прочитано», не показывает «в сети», не трогает группы, не делает рассылок.
 // Пишет сообщения и историю в data/wa/events.jsonl — их забирает Python (fu/wa_live.py).
@@ -121,6 +121,17 @@ async function drainOutbox () {
 }
 setInterval(() => { drainOutbox().catch(e => console.error('outbox', e.message)) }, 3000)
 
+// Только НАЗВАНИЯ групп, в которых состоит номер (сообщения групп не читаем): чтобы не просить «верните в группу» там, где Аида уже есть
+async function reportGroups (sock) {
+  try {
+    if (sock !== currentSock) return
+    const all = await sock.groupFetchAllParticipating()
+    const subjects = Object.values(all || {}).map(g => g.subject).filter(Boolean)
+    emit({ t: 'groups', subjects, ts: Math.floor(Date.now() / 1000) })
+  } catch (e) { syslog('groups: ' + e.message) }
+}
+setInterval(() => { if (currentSock) reportGroups(currentSock) }, 6 * 3600 * 1000)
+
 let waVersion = null
 const BROWSER_FILE = path.join(DATA, 'browser.json')
 let regRetry = 0 // попытки переподключения привязанной сессии без сохранённого варианта
@@ -211,6 +222,7 @@ async function start () {
       if (!savedBrowser()) fs.writeFileSync(BROWSER_FILE, JSON.stringify(browserNow())) // запомнили вариант привязки
       currentSock = sock
       emit({ t: 'status', state: 'open', ts: Math.floor(Date.now() / 1000) })
+      setTimeout(() => reportGroups(sock), 20000)
       await tg(`✅ WhatsApp ${WHO} подключён.`); syslog('✅ WhatsApp подключён. Читаю личные чаты; отправляю только то, что ты подтвердишь в боте.')
     }
     if (connection === 'close') {

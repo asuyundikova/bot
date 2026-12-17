@@ -27,7 +27,7 @@
 - Отдельный Telegram-бот follow-up (`followup-bot.service`): карточки с кнопкой «Открыть в WhatsApp» и отметками.
 - Таймеры: `followup-news.timer` (каждый день 07:10 Dubai), `followup-queue.timer` (понедельник 09:40 Dubai).
 - LLM-вызовы идут через `claude -p` (подписка), см. `fu/llm.py`.
-- WhatsApp-мост `wa/bridge.mjs` (`followup-wa.service`, Node, Baileys) читает личные чаты в `data/wa/events.jsonl` (`fu/wa_live.py`). Отправляет ТОЛЬКО из `data/wa/outbox.jsonl` — туда пишет лишь кнопка «Да, отправить» в боте (двойное подтверждение Аиды), лимиты: 25 с между сообщениями, 40 в день. Никогда: рассылки, автоотправка follow-up, «прочитано», присутствие, группы.
+- WhatsApp-мост `wa/bridge.mjs` (`followup-wa.service`, Node, Baileys) читает личные чаты в `data/wa/events.jsonl` (`fu/wa_live.py`). Отправляет ТОЛЬКО из `data/wa/outbox.jsonl` — туда пишет лишь кнопка «Да, отправить» в боте (двойное подтверждение Аиды), лимиты: 25 с между сообщениями, 40 в день. Из групп мост берёт только НАЗВАНИЯ групп, где состоит номер (чтобы не просить вернуть туда, где Аида уже есть); сообщения групп не читает и в группы не пишет. Никогда: рассылки, автоотправка follow-up, «прочитано», присутствие.
 - Ассистент `fu/assistant.py` + подтверждения `fu/approve_mcp.py` (`--permission-prompt-tool`); голос — faster-whisper на сервере.
 - Помощник `fu/copilot.py`: входящее клиента → пауза → разбор (Reelly + чтение CRM) → карточка с ответом.
 - Westcore CRM — через MCP-коннектор Claude Code (`fu/crm.py`, `fu/crm_jobs.py`). Таймеры: `followup-crm-watch` (новые лиды каждые 20 мин), `followup-crm-evening` (19:30), `followup-crm-sync` (07:30).

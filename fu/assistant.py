@@ -238,6 +238,7 @@ def apply(actions: list[dict]) -> None:
             tg.send(f"👥 Загрузила {what.get(r['kind'], 'записей')}: {r['found']}. Твоих групп {r['my_groups']}, "
                     f"агентств в работе {r['agencies']}: через тёплого знакомого {r['via_warm']}, через админа "
                     f"{r['via_admin']}."
+                    + (f"\nУже состоишь в группах {r['already_in']} агентств — им писать не буду." if r.get("already_in") else "")
                     + (f"\nНет ни одного контакта для: {tg.esc(', '.join(miss[:30]))}" if miss else "")
                     + ("" if r["my_groups"] else "\nПришли Excel со СВОИМИ группами — по нему выберу, кому писать.")
                     + ("" if st.get("old_phone") else "\nСкажи свой СТАРЫЙ номер — он нужен в тексте.")

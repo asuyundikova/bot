@@ -191,3 +191,35 @@ def test_document_goes_to_assistant(env, tmp_cfg, monkeypatch):
     bot.handle({"update_id": 1, "message": {"from": {"id": 1}, "chat": {"id": 1}, "caption": "мои контакты",
                                             "document": {"file_id": "f", "file_name": "Contacts.vcf", "file_size": 10}}})
     assert "Contacts.vcf" in got[0] and "мои контакты" in got[0]
+
+
+def test_already_in_group_is_skipped(env, tmp_cfg, tmp_path):
+    load(tmp_path, "my_groups", "directory")
+    regroup.set_settings(active=True)
+    regroup.tick(datetime(2026, 12, 1, 10, 0, tzinfo=DXB))           # карточка по первому агентству уже пришла
+    first = [k for k in ("thrive state", "allsopp allsopp") if regroup.get(k)["status"] == "card"][0]
+    n = regroup.set_joined_groups(["Thrive Agents OG 🏠", "A&A  Off-Plan", "Family"], "")
+    assert n == 2
+    assert regroup.get("thrive state")["status"] == "joined" and regroup.get("allsopp allsopp")["status"] == "joined"
+    assert any("EDIT" in t and "писать не нужно" in t for t, _ in env)   # присланная карточка погасла
+    assert regroup.tick(datetime(2026, 12, 1, 12, 0, tzinfo=DXB)) is None  # новых карточек по ним нет
+    assert regroup.summary()["already_in"] == 2 and first
+
+
+def test_group_matching_rules():
+    m = regroup.match_joined
+    assert m("thrive state", ["Thrive Agents OG"], ["thrive agents og"]) == "thrive agents og"
+    assert m("driven", [], ["Driven Properties | Leads"]) == "Driven Properties | Leads"      # имя агентства в названии
+    assert m("haus haus", ["H&H"], ["Work", "HH"]) == ""                                       # короткие — не совпадение
+    assert m("thrive state", ["Thrive Agents OG"], ["Family", "Dubai brokers chat"]) == ""
+
+
+def test_groups_event_from_bridge(env, tmp_cfg, tmp_path):
+    load(tmp_path, "my_groups", "directory")
+    now = datetime.now().timestamp()
+    (tmp_cfg.data_dir / "wa").mkdir(exist_ok=True)
+    (tmp_cfg.data_dir / "wa" / "events.jsonl").write_text(
+        json.dumps({"t": "groups", "subjects": ["Thrive Agents OG"], "ts": now}) + "\n", encoding="utf-8")
+    wa_live.ingest(now=now)
+    assert regroup.get("thrive state")["status"] == "joined"
+    assert regroup.joined_groups() == ["Thrive Agents OG"]

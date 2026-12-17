@@ -383,6 +383,65 @@ def plan() -> None:
             c.execute("INSERT INTO rg_targets(agency_key, agency, phone, reason) VALUES(?,?,?,?) "
                       "ON CONFLICT(agency_key) DO UPDATE SET phone=excluded.phone, reason=excluded.reason",
                       (key, agency, best["phone"], _reason(best)))
+    apply_joined()
+
+
+def _norm_group(s: str) -> str:
+    return " ".join(re.sub(r"[^\w]+", " ", (s or "").lower(), flags=re.U).split())
+
+
+def joined_groups() -> list[str]:
+    """Названия групп WhatsApp, в которых Аида состоит сейчас (со всех привязанных номеров)."""
+    data = db.kv_get("wa_groups", {}) or {}
+    return sorted({g for v in data.values() for g in v.get("subjects", [])})
+
+
+def match_joined(agency_key_: str, my_group_names: list[str], subjects: list[str]) -> str:
+    """Название группы WhatsApp, в которой Аида уже состоит и которая относится к агентству; '' — не нашли."""
+    norm = [(s, _norm_group(s)) for s in subjects]
+    for g in my_group_names:  # группа из её Excel: то же название (или почти)
+        ng = _norm_group(g)
+        if len(ng) < 4:
+            continue
+        for s, ns in norm:
+            if ng == ns or (len(ng) >= 6 and (ng in ns or ns in ng) and len(ns) >= 6) \
+                    or difflib.SequenceMatcher(None, ng, ns).ratio() >= 0.88:
+                return s
+    key = (agency_key_ or "").strip()
+    if len(key) >= 5:  # в названии группы есть название агентства целыми словами
+        for s, ns in norm:
+            if f" {key} " in f" {ns} ":
+                return s
+    return ""
+
+
+def set_joined_groups(subjects: list[str], inst: str = "") -> int:
+    data = db.kv_get("wa_groups", {}) or {}
+    data[inst or "main"] = {"subjects": sorted(set(subjects)), "at": datetime.now().strftime("%Y-%m-%d %H:%M")}
+    db.kv_set("wa_groups", data)
+    return apply_joined()
+
+
+def apply_joined() -> int:
+    """Агентства, в чьих группах Аида уже есть, снимаются с очереди; уже присланные карточки гаснут."""
+    _ensure()
+    subjects = joined_groups()
+    if not subjects:
+        return 0
+    n = 0
+    with db.conn() as c:
+        targets = [dict(r) for r in c.execute("SELECT * FROM rg_targets WHERE status IN ('todo','card')")]
+        groups: dict[str, list[str]] = {}
+        for r in c.execute("SELECT agency_key, group_name FROM rg_groups WHERE group_name!=''"):
+            groups.setdefault(r["agency_key"], []).append(r["group_name"])
+    for t in targets:
+        hit = match_joined(t["agency_key"], groups.get(t["agency_key"], []), subjects)
+        if hit:
+            update(t["agency_key"], status="joined", reason=f"уже в группе «{hit}»")
+            n += 1
+    if n:
+        tg.system(f"regroup: {n} agencies skipped, already in their groups")
+    return n
 
 
 def summary() -> dict:
@@ -396,8 +455,9 @@ def summary() -> dict:
             "SELECT MAX(agency) agency FROM rg_groups g WHERE NOT EXISTS "
             "(SELECT 1 FROM rg_targets t WHERE t.agency_key=g.agency_key) GROUP BY agency_key")]
         groups = c.execute("SELECT count(*) FROM rg_groups").fetchone()[0]
+        joined = c.execute("SELECT count(*) FROM rg_targets WHERE status='joined'").fetchone()[0]
     return {"people": people, "my_groups": groups, "agencies": agencies, "via_warm": warm, "via_admin": admin,
-            "no_contact": my}
+            "no_contact": my, "already_in": joined}
 
 
 # ---------- карточки ----------
@@ -472,6 +532,8 @@ def card(t: dict) -> tuple[str, list]:
             f"<i>Почему он: {tg.esc(t.get('reason') or '')}</i>\n\n"
             f"✍️ Текст (нажми — скопируется):\n{tg.copy_block(t.get('text') or '')}")
     st = t["status"]
+    if st == "joined":
+        return (f"👥 <b>{tg.esc(t['agency'])}</b>\n✅ Ты {tg.esc(t.get('reason') or 'уже в группе')} — писать не нужно."), []
     if st in ("queued", "sent", "replied", "skipped", "removed"):
         head += {"queued": "\n\n⏳ Отправляется…", "sent": "\n\n✅ Отправлено", "replied": "\n\n💬 Ответил",
                  "skipped": "\n\n⏭ Пропущено", "removed": "\n\n🗑 Агентство убрано"}[st]
@@ -546,6 +608,7 @@ def tick(now: datetime | None = None) -> str | None:
     if db.kv_get("regroup_slot") == slot:
         return None
     db.kv_set("regroup_slot", slot)
+    apply_joined()  # не просим вернуть туда, где Аида уже состоит
     with db.conn() as c:
         today = c.execute("SELECT count(*) FROM rg_targets WHERE substr(card_at,1,10)=?", (f"{now:%Y-%m-%d}",)).fetchone()[0]
         # тёплые — первыми
