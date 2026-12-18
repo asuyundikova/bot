@@ -120,17 +120,22 @@ def test_card_has_call_number_and_buttons(env, tmp_cfg, tmp_path):
     key = regroup.tick(datetime(2026, 12, 1, 10, 0, tzinfo=DXB))
     assert key == "thrive state"  # тёплые — первыми
     text, buttons = env[-1]
-    assert "📞 Позвонить: +971501110001" in text and "<code>Hi! It's Aida" in text
+    assert "📞 Позвонить: +971501110001" in text and "Привет, Светлана, как дела? Это Аида с OBG." in text
     flat = [b.get("callback_data") or b.get("url", "")[:17] for r in buttons for b in r]
     assert "https://wa.me/971" in flat and "g:next:thrive state" in flat and "g:done:thrive state" in flat
 
 
-def test_text_names_my_groups(env, tmp_cfg, tmp_path, monkeypatch):
+def test_text_template(env, tmp_cfg, tmp_path, monkeypatch):
     load(tmp_path, "my_groups", "directory")
-    seen = {}
-    monkeypatch.setattr(llm, "ask_json", lambda p, s, **k: seen.setdefault("p", p) and {"text": "ok"})
-    regroup.write_text(regroup.get("thrive state"))
-    assert "Thrive Agents OG" in seen["p"]
+    monkeypatch.setenv("FU_WA_PHONE", "971500000123")
+    t = regroup.get("thrive state")
+    en = regroup.write_text(t)
+    assert en.startswith("Hi") and "how are you? This is Aida from OBG." in en
+    assert "my new number +971 50 000 0123 to our group OBG - " + t["agency"] in en and "in advance" in en
+    regroup.set_settings(lang="ru")
+    ru = regroup.write_text(t)
+    assert "как дела? Это Аида с OBG." in ru and "+971 50 000 0123 в нашу группу OBG - " + t["agency"] in ru
+    assert regroup.first_name("Светлана agent Thrive State") == "Светлана" and regroup.first_name("") == ""
 
 
 def test_next_person_and_reply(env, tmp_cfg, tmp_path, monkeypatch):

@@ -51,7 +51,8 @@ SCHEMA = {
                 "kind": {"type": "string", "enum": ["my_groups", "directory", "contacts"],
                          "description": "regroup_import: my_groups — Excel с группами Аиды; directory — общий "
                                         "справочник (ссылка на таблицу); contacts — контакты .vcf"},
-                "old_phone": {"type": "string"}, "lang": {"type": "string"},
+                "old_phone": {"type": "string"}, "new_phone": {"type": "string", "description": "новый номер Аиды для текста просьбы"},
+                "lang": {"type": "string"},
                 "daily": {"type": "integer"}, "active": {"type": "boolean"},
                 "jobs": {"type": "array", "items": {"type": "string", "enum": JOB_NAMES}},
                 "phone": {"type": "string", "description": "Телефон клиента цифрами с кодом страны"},
@@ -241,15 +242,15 @@ def apply(actions: list[dict]) -> None:
                     + (f"\nУже состоишь в группах {r['already_in']} агентств — им писать не буду." if r.get("already_in") else "")
                     + (f"\nНет ни одного контакта для: {tg.esc(', '.join(miss[:30]))}" if miss else "")
                     + ("" if r["my_groups"] else "\nПришли Excel со СВОИМИ группами — по нему выберу, кому писать.")
-                    + ("" if st.get("old_phone") else "\nСкажи свой СТАРЫЙ номер — он нужен в тексте.")
                     + ("" if st.get("active") else "\nСкажи «запускай», и я начну: 5 сообщений в день, по одному в "
                                                     "10, 12, 14, 16 и 18 часов."))
         elif t == "regroup_settings":
             from . import regroup
-            st = regroup.set_settings(old_phone=a.get("old_phone"), lang=a.get("lang"), daily=a.get("daily"),
+            st = regroup.set_settings(old_phone=a.get("old_phone"), new_phone=a.get("new_phone"), lang=a.get("lang"),
+                                      daily=a.get("daily"),
                                       active=a.get("active"))
             tg.send(f"👥 Группы: {'запущено' if st.get('active') else 'на паузе'}, в день {st.get('daily', 5)}, "
-                    f"старый номер {st.get('old_phone') or 'не задан'}. Статус: {regroup.stats()}")
+                    f"новый номер в тексте: {regroup.new_phone() or 'не задан'}. Статус: {regroup.stats()}")
         elif t == "email_lead" and a.get("lead_id"):
             from . import email_draft
             tg.send(f"📧 Готовлю письмо для {tg.esc(a.get('client_name') or a['lead_id'])}…")
