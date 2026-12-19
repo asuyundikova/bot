@@ -274,6 +274,10 @@ def on_document(msg):
         files.mkdir(parents=True, exist_ok=True)
         dest = files / f"{int(time.time())}-{name.replace('/', '_')}"
         tg.download(doc["file_id"], dest)
+        from . import agencies
+        if agencies.is_agencies_file(dest):  # список агентств с представителями — грузим сразу, без ассистента
+            tg.send(agencies.summary_text(agencies.import_file(dest)))
+            return
         from . import assistant
         assistant.handle(f"Аида прислала файл {dest} (имя «{name}»). Подпись: «{msg.get('caption') or ''}». "
                          "Посмотри, что это, и сделай, что она просит; если не сказала — коротко скажи, что в файле, "
@@ -590,6 +594,12 @@ def on_callback(cq):
         elif action == "edit":
             pending_input[chat_id] = ("ar_edit", 0, rid)
             tg.send("Пришли свой текст для агента — файлы останутся те же.")
+    elif kind == "ag":
+        from . import agencies
+        a = agencies.get(ident)
+        if a:
+            text, buttons = agencies.card(a)
+            tg.send(text, buttons)
     elif kind == "g":
         from . import regroup
         key = regroup._key_from_cb(ident)

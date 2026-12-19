@@ -41,7 +41,8 @@ SCHEMA = {
                                                     "set_pick_mode", "regroup_import", "regroup_settings",
                                                     "email_lead", "remind", "materials_link", "project_pack",
                                                     "repost_cards", "clean_chat", "mail_import", "mail_template",
-                                                    "mail_settings", "mail_test", "mail_unsub", "mail_status"]},
+                                                    "mail_settings", "mail_test", "mail_unsub", "mail_status",
+                                                    "agency_show", "agencies_export", "agencies_status"]},
                 "subject": {"type": "string", "description": "mail_template: тема письма"},
                 "email": {"type": "string", "description": "mail_unsub: адрес, который просил не писать"},
                 "title": {"type": "string", "description": "remind: о чём напомнить (коротко)"},
@@ -86,6 +87,9 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
   active=true «запускай» / false «пауза». Кампания: по каждому агентству одно сообщение — самому тёплому знакомому
   агенту (по переписке), иначе админу группы; просим вернуть НОВЫЙ номер Аиды в группы. Карточки по одной в
   10, 12, 14, 16, 18 по Дубаю, с номером для звонка; отправляет сама Аида.
+- agency_show (text = название агентства) — «покажи агентство X», «кто в X», «контакты X»: карточка агентства из
+  общего списка (представители, телефоны, есть ли группа). agencies_export — «пришли список агентств файлом»: Excel
+  с отметкой групп. agencies_status — сколько агентств и сколько с группами (заодно пересчитывает отметки).
 - email_lead (lead_id, text = пожелания) — письмо лиду без WhatsApp: три готовых варианта, каждый открывается
   целиком с фото,
   отправка из CRM только после её «Да, отправить». Найди lead_id через list_my_leads (search по имени).
@@ -295,6 +299,16 @@ def apply(actions: list[dict]) -> None:
                 tg.send(f"📧 {tg.esc(a['email'])} больше не получит писем.")
             elif t == "mail_status":
                 tg.send(f"📧 Рассылка: {tg.esc(str(mailout.stats()))}; готовность: {tg.esc(mailout.ready() or 'всё готово')}")
+        elif t == "agency_show" and a.get("text"):
+            from . import agencies
+            agencies.show(a["text"])
+        elif t == "agencies_export":
+            from . import agencies
+            agencies.mark_groups()
+            tg.send_file(agencies.export(), "Список агентств с отметкой групп: сначала те, где группа была в OBG.")
+        elif t == "agencies_status":
+            from . import agencies
+            tg.send(agencies.summary_text(agencies.mark_groups()))
         elif t == "repost_cards":
             from . import chatclean
             chatclean.repost_cards()

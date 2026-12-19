@@ -100,7 +100,8 @@ def build() -> str:
         lines.append(f"- WhatsApp: {w['state']} {w['code'] or ''} с {w['since']}, чатов {w['chats']}, "
                      f"история {'загружена' if w['history_done'] else 'нет'}")
         try:
-            from . import regroup
+            from . import agencies, regroup
+            lines.append(f"- Список агентств (в группе / была в OBG / нет): {agencies.stats() or 'не загружен'}")
             lines.append(f"- Группы WhatsApp, где состоит номер: {len(regroup.joined_groups())}; "
                          f"возврат в группы: {regroup.stats()} (joined = уже в группе)")
         except Exception as e:
