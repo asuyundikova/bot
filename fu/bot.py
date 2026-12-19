@@ -35,6 +35,7 @@ HELP = """<b>Follow-up</b>
 
 # что ждём от Аиды следующим сообщением: ("edit"|"reply_note"|"regen", card_id)
 pending_input: dict[int, tuple] = {}
+_SHEET_RX = re.compile(r"https://docs\.google\.com/spreadsheets/d/[\w-]{20,}[^\s]*")
 review_list: list[str] = []
 busy = threading.Lock()
 
@@ -402,6 +403,17 @@ def on_text(msg):
     m = _TOKEN_RX.search(text)
     if m:  # токен бота — обрабатывает код, ассистенту (ИИ) не передаём
         connect_leads_bot(m.group(1), msg)
+        return
+    if _SHEET_RX.search(text) and re.search(r"агентств|agenc", text, re.I) and not re.search(r"справочник", text, re.I):
+        # список агентств по ссылке на Google Таблицу — грузит код, ассистенту (ИИ) не передаём
+        def load():
+            from . import agencies
+            tg.send("🏢 Загружаю список агентств, это около минуты…")
+            try:
+                tg.send(agencies.summary_text(agencies.import_file(_SHEET_RX.search(text).group(0))))
+            except Exception as e:
+                tg.send(f"Список агентств не загрузился: {tg.esc(str(e)[:300])}")
+        tg.spawn(load)
         return
     if text.startswith("/"):
         parts = text.split()

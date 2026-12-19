@@ -164,6 +164,15 @@ def _mobile(ph: str) -> str:
     return d if re.fullmatch(r"9715\d{8}", d) else ""
 
 
+def _wa_admin(phone: str) -> bool:
+    try:
+        with db.conn() as c:
+            r = c.execute("SELECT role FROM rg_people WHERE phone=?", (phone,)).fetchone()
+        return bool(r and r["role"] == "admin")
+    except Exception:
+        return False
+
+
 def card(a: dict) -> tuple[str, list]:
     r = json.loads(a["row"])
     grp = f"{ICON[a['grp']]} Группа: {LABEL[a['grp']]}" + (f" («{tg.esc(a['grp_name'])}»)" if a["grp_name"] else "")
@@ -177,7 +186,11 @@ def card(a: dict) -> tuple[str, list]:
         name, ph, em = r.get(f"Представитель {i}", ""), r.get(f"Телефон {i}", ""), r.get(f"Email {i}", "")
         if not (name or ph or em):
             continue
-        lines.append(f"\n👤 <b>{tg.esc(name.title() or '—')}</b>" + (f"\n📞 {tg.esc(ph)}" if ph else "")
+        role = r.get(f"Роль {i}", "")
+        if _mobile(ph) and _wa_admin(_mobile(ph)):
+            role = (role + ", " if role else "") + "админ группы WhatsApp"
+        lines.append(f"\n👤 <b>{tg.esc(name.title() or '—')}</b>" + (f" — {tg.esc(role)}" if role else "")
+                     + (f"\n📞 {tg.esc(ph)}" if ph else "")
                      + (f"\n✉️ {tg.esc(em)}" if em else ""))
         if _mobile(ph):
             buttons.append([{"text": f"💬 WhatsApp: {name.title().split(' ')[0] or ph}",

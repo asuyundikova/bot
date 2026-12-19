@@ -66,3 +66,16 @@ def test_import_from_sheet_link(tmp_cfg, monkeypatch):
     sheet = "# лист gid=0\n" + ",".join(HEAD) + "\n" + ",".join(ROWS[2]) + "\n"
     monkeypatch.setattr(regroup, "gsheet_csvs", lambda url: ["# лист gid=5\nx,y\n1,2\n", sheet])
     assert agencies.import_file("https://docs.google.com/spreadsheets/d/FAKEFAKEFAKEFAKEFAKE00/edit")["loaded"] == 1
+
+
+def test_sheet_link_message_loads_without_ai(tmp_cfg, monkeypatch):
+    from fu import assistant, bot
+    sent, got = [], []
+    monkeypatch.setattr(tg, "send", lambda text, buttons=None, **kw: sent.append(text))
+    monkeypatch.setattr(tg, "spawn", lambda fn, *a: fn(*a))
+    monkeypatch.setattr(assistant, "handle", lambda t: got.append(t))
+    monkeypatch.setattr(agencies, "import_file", lambda url: got.append(("import", url)) or {"in": 1, "obg": 2, "none": 3})
+    link = "https://docs.google.com/spreadsheets/d/FAKEFAKEFAKEFAKEFAKE00/edit?usp=sharing"
+    bot.on_text({"chat": {"id": tmp_cfg.tg_owner_id}, "from": {"id": tmp_cfg.tg_owner_id}, "message_id": 1,
+                 "text": "загрузи список агентств " + link})
+    assert got == [("import", link)] and "Агентств в списке: 6" in sent[-1]
