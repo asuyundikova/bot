@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import subprocess
 import threading
 import time
@@ -42,7 +43,13 @@ SCHEMA = {
                                                     "email_lead", "remind", "materials_link", "project_pack",
                                                     "repost_cards", "clean_chat", "mail_import", "mail_template",
                                                     "mail_settings", "mail_test", "mail_unsub", "mail_status",
-                                                    "agency_show", "agencies_export", "agencies_status", "agencies_import"]},
+                                                    "agency_show", "agencies_export", "agencies_status", "agencies_import",
+                                                    "coach_start", "coach_pause", "coach_lesson", "coach_roleplay",
+                                                    "coach_log", "coach_report", "samana_notes"]},
+                "count": {"type": "integer", "description": "coach_log: сколько"},
+                "what": {"type": "string", "enum": ["meetings", "agent_touches", "followups", "posts"],
+                         "description": "coach_log: что считать"},
+                "period": {"type": "string", "enum": ["day", "week"], "description": "coach_report"},
                 "subject": {"type": "string", "description": "mail_template: тема письма"},
                 "email": {"type": "string", "description": "mail_unsub: адрес, который просил не писать"},
                 "title": {"type": "string", "description": "remind: о чём напомнить (коротко)"},
@@ -91,6 +98,12 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
   общего списка (представители, телефоны, есть ли группа). agencies_export — «пришли список агентств файлом»: Excel
   с отметкой групп. agencies_import (path = ссылка на Google Таблицу или файл со списком агентств, где есть колонка
   «Номер офиса DLD (ORN)») — загрузить/обновить список. agencies_status — сколько агентств и сколько с группами (заодно пересчитывает отметки).
+- Обучение «путь к топ-брокеру» (12 недель): coach_start — «начинаем обучение» (when = время утреннего урока
+  ЧЧ:ММ, если назвала); coach_pause — «пауза в обучении»; coach_lesson — «дай урок сейчас»; coach_roleplay
+  (text = сценарий, пусто — сценарий недели) — «давай тренировку», «сыграй клиента, который думает»; coach_log
+  (what, count) — «была встреча с агентством», «сделала 4 звонка агентам», «выложила видео»; coach_report
+  (period day/week) — «что я сделала сегодня / за неделю»; samana_notes (path = присланный файл) — конспект встречи
+  или материал Samana для уроков (остаётся только на сервере).
 - email_lead (lead_id, text = пожелания) — письмо лиду без WhatsApp: три готовых варианта, каждый открывается
   целиком с фото,
   отправка из CRM только после её «Да, отправить». Найди lead_id через list_my_leads (search по имени).
@@ -300,6 +313,37 @@ def apply(actions: list[dict]) -> None:
                 tg.send(f"📧 {tg.esc(a['email'])} больше не получит писем.")
             elif t == "mail_status":
                 tg.send(f"📧 Рассылка: {tg.esc(str(mailout.stats()))}; готовность: {tg.esc(mailout.ready() or 'всё готово')}")
+        elif t.startswith("coach_") or t == "samana_notes":
+            from datetime import timedelta
+            from . import coach
+            if t == "coach_start":
+                st = coach.start(morning=(a.get("when") or "")[-5:] if re.search(r"\d\d:\d\d$", a.get("when") or "") else "")
+                tg.send(f"▶️ Обучение идёт: неделя {coach.week()} — «{tg.esc(coach.PROGRAM[coach.week() - 1][0])}». "
+                        f"Урок каждое утро в {st.get('morning', '08:15')}, план дня в 10:00, итог в 18:45.")
+            elif t == "coach_pause":
+                coach.set_state(active=False)
+                tg.send("⏸ Обучение на паузе. Скажи «начинаем обучение» — продолжу с той же недели.")
+            elif t == "coach_lesson":
+                tg.send("🎓 Готовлю урок, это пара минут…")
+                coach.lesson()
+            elif t == "coach_roleplay":
+                coach.roleplay_start(a.get("text") or "")
+            elif t == "coach_log" and a.get("what"):
+                coach.log(a["what"], n=int(a.get("count") or 1), note=a.get("text") or "со слов Аиды")
+                today = coach._now().date()
+                tg.send("✅ Записала.\n" + coach._fmt(coach.counters(today, today)))
+            elif t == "coach_report":
+                today = coach._now().date()
+                frm = today - timedelta(days=6) if a.get("period") == "week" else today
+                tg.send(("📊 За неделю\n" if a.get("period") == "week" else "📊 Сегодня\n")
+                        + coach._fmt(coach.counters(frm, today)))
+            elif t == "samana_notes" and a.get("path"):
+                try:
+                    r = coach.add_notes(a["path"])
+                    tg.send(f"📚 Конспект «{tg.esc(r['name'])}» в базе Samana ({r['chars']} знаков, всего файлов "
+                            f"{r['files']}). Цифры из него в уроках будут с пометкой «на слух».")
+                except Exception as e:
+                    tg.send(f"Конспект не загрузился: {tg.esc(str(e)[:200])}")
         elif t == "agency_show" and a.get("text"):
             from . import agencies
             agencies.show(a["text"])

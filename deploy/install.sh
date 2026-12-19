@@ -11,6 +11,9 @@ PATH_VALUE="$(dirname "$CLAUDE_PATH"):/usr/local/bin:/usr/bin:/bin"
 
 command -v python3 >/dev/null || { echo "❌ нужен python3"; exit 1; }
 python3 -m venv .venv 2>/dev/null || { sudo apt-get update && sudo apt-get install -y python3-venv && python3 -m venv .venv; }
+# голос для уроков (роботизированный синтезатор); без него уроки приходят текстом
+command -v espeak-ng >/dev/null || { (sudo -n apt-get install -y -q espeak-ng || apt-get install -y -q espeak-ng) >/dev/null 2>&1 \
+  || echo "espeak-ng не установился — уроки будут только текстом"; }
 .venv/bin/pip install -q --upgrade pip
 .venv/bin/pip install -q -r requirements.txt
 mkdir -p data secrets && chmod 700 secrets

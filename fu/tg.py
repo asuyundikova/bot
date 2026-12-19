@@ -109,6 +109,18 @@ def send_file(path, caption: str = "", chat_id: int | None = None):
     return data["result"]
 
 
+def send_voice(path, caption: str = "", chat_id: int | None = None):
+    """Голосовое сообщение (OGG/Opus) — урок, который можно слушать."""
+    with open(path, "rb") as f:
+        r = requests.post(f"https://api.telegram.org/bot{_token()}/sendVoice",
+                          data={"chat_id": chat_id or CFG.tg_owner_id, "caption": caption[:1000]},
+                          files={"voice": ("lesson.ogg", f, "audio/ogg")}, timeout=300)
+    data = r.json()
+    if not data.get("ok"):
+        raise RuntimeError(f"telegram sendVoice: {data.get('description')}")
+    return data["result"]
+
+
 def send_photos(paths: list, caption: str = "", chat_id: int | None = None):
     """До 10 картинок альбомом (каждая до 10 МБ)."""
     paths = list(paths)[:10]

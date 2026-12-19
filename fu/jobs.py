@@ -158,7 +158,14 @@ def _relink(inst):
     return run
 
 
+def _coach_invite():
+    from . import coach
+    coach.invite()
+    return "Обучение: приглашение отправлено"
+
+
 JOBS = {
+    "coach_invite": ("Обучение: предложить начать", _coach_invite, lambda: True),
     "crm_sync": ("Обновить список из CRM", _crm_sync, lambda: CFG.crm_enabled),
     "news": ("Собрать новости", _news, lambda: True),
     "crm_watch": ("Проверить новые лиды", _crm_watch, lambda: CFG.crm_enabled),

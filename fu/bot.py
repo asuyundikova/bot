@@ -416,7 +416,9 @@ def on_text(msg):
         return
     waiting = pending_input.pop(chat_id, None)
     if not waiting:
-        from . import approve_mcp, assistant
+        from . import approve_mcp, assistant, coach
+        if coach.on_text(text):  # ответ на вопрос урока, реплика тренировки или итог дня
+            return
         wait = approve_mcp.pending()
         if wait:  # ассистент ждёт кнопку — объясняем сразу, сообщение не теряем
             tg.send("⏸ Сейчас я жду твоего ответа на вопрос выше: <b>" + tg.esc(wait.get("what") or "разрешение")
@@ -594,6 +596,9 @@ def on_callback(cq):
         elif action == "edit":
             pending_input[chat_id] = ("ar_edit", 0, rid)
             tg.send("Пришли свой текст для агента — файлы останутся те же.")
+    elif kind == "co":
+        from . import coach
+        coach.callback(action)
     elif kind == "ag":
         from . import agencies
         a = agencies.get(ident)
@@ -733,6 +738,8 @@ def wa_loop():
             regroup.tick()
             reminders.tick()
             mailout.tick()
+            from . import coach
+            coach.tick()
         except Exception:
             log.error("wa ingest: %s", traceback.format_exc())
         time.sleep(20)
