@@ -42,7 +42,7 @@ SCHEMA = {
                                                     "email_lead", "remind", "materials_link", "project_pack",
                                                     "repost_cards", "clean_chat", "mail_import", "mail_template",
                                                     "mail_settings", "mail_test", "mail_unsub", "mail_status",
-                                                    "agency_show", "agencies_export", "agencies_status"]},
+                                                    "agency_show", "agencies_export", "agencies_status", "agencies_import"]},
                 "subject": {"type": "string", "description": "mail_template: тема письма"},
                 "email": {"type": "string", "description": "mail_unsub: адрес, который просил не писать"},
                 "title": {"type": "string", "description": "remind: о чём напомнить (коротко)"},
@@ -89,7 +89,8 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
   10, 12, 14, 16, 18 по Дубаю, с номером для звонка; отправляет сама Аида.
 - agency_show (text = название агентства) — «покажи агентство X», «кто в X», «контакты X»: карточка агентства из
   общего списка (представители, телефоны, есть ли группа). agencies_export — «пришли список агентств файлом»: Excel
-  с отметкой групп. agencies_status — сколько агентств и сколько с группами (заодно пересчитывает отметки).
+  с отметкой групп. agencies_import (path = ссылка на Google Таблицу или файл со списком агентств, где есть колонка
+  «Номер офиса DLD (ORN)») — загрузить/обновить список. agencies_status — сколько агентств и сколько с группами (заодно пересчитывает отметки).
 - email_lead (lead_id, text = пожелания) — письмо лиду без WhatsApp: три готовых варианта, каждый открывается
   целиком с фото,
   отправка из CRM только после её «Да, отправить». Найди lead_id через list_my_leads (search по имени).
@@ -302,6 +303,12 @@ def apply(actions: list[dict]) -> None:
         elif t == "agency_show" and a.get("text"):
             from . import agencies
             agencies.show(a["text"])
+        elif t == "agencies_import" and a.get("path"):
+            from . import agencies
+            try:
+                tg.send(agencies.summary_text(agencies.import_file(a["path"])))
+            except Exception as e:
+                tg.send(f"Список агентств не загрузился: {tg.esc(str(e)[:300])}")
         elif t == "agencies_export":
             from . import agencies
             agencies.mark_groups()

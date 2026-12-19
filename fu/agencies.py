@@ -68,9 +68,21 @@ def _int(s) -> int:
     return int(m.group()) if m else 0
 
 
+def _url_rows(url: str) -> list[dict]:
+    """Google Таблица по ссылке: берём лист, где есть колонка с номером офиса."""
+    from . import regroup
+    for text in regroup.gsheet_csvs(url):
+        body = text.split("\n", 1)[1] if text.startswith("# лист") else text
+        if KEY_COL in body.split("\n", 1)[0]:
+            return [{(k or "").strip(): (v or "").strip() for k, v in r.items()}
+                    for r in csv.DictReader(io.StringIO(body.lstrip("\ufeff")))]
+    raise RuntimeError("в таблице нет листа со списком агентств (колонка «%s»)" % KEY_COL)
+
+
 def import_file(path: str | Path) -> dict:
     _ensure()
-    rows = [r for r in _rows(Path(path)) if r.get(KEY_COL) and r.get("Агентство")]
+    src = _url_rows(str(path)) if str(path).startswith("http") else _rows(Path(path))
+    rows = [r for r in src if r.get(KEY_COL) and r.get("Агентство")]
     with db.conn() as c:
         for r in rows:
             c.execute("INSERT INTO agencies(orn, name, akey, priority, brokers, row) VALUES(?,?,?,?,?,?) "

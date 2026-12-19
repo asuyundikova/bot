@@ -59,3 +59,10 @@ def test_export_sorted(loaded, tmp_cfg):
     rows = list(openpyxl.load_workbook(agencies.export()).worksheets[0].iter_rows(values_only=True))
     assert rows[0][0] == "Агентство" and rows[1][0].startswith("THRIVE") and rows[1][1].startswith("была в OBG")
     assert rows[2][1].startswith("есть") and rows[3][1] == "нет"
+
+
+def test_import_from_sheet_link(tmp_cfg, monkeypatch):
+    monkeypatch.setattr(tg, "system", lambda *a, **k: None)
+    sheet = "# лист gid=0\n" + ",".join(HEAD) + "\n" + ",".join(ROWS[2]) + "\n"
+    monkeypatch.setattr(regroup, "gsheet_csvs", lambda url: ["# лист gid=5\nx,y\n1,2\n", sheet])
+    assert agencies.import_file("https://docs.google.com/spreadsheets/d/FAKEFAKEFAKEFAKEFAKE00/edit")["loaded"] == 1
