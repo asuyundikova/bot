@@ -36,7 +36,7 @@ for f in deploy/*.service deploy/*.timer; do
 done
 $SUDO systemctl daemon-reload
 TIMERS=$(cd deploy && ls followup-*.timer)
-$SUDO systemctl enable --now followup-bot.service $TIMERS
+$SUDO systemctl enable --now followup-bot.service followup-samana.service $TIMERS
 WA_PHONE2="$(grep -E '^FU_WA_PHONE2=' .env | cut -d= -f2 || true)"
 if [ "$WA_ENABLED" = "1" ] && [ -n "$WA_PHONE2" ]; then  # второй номер
   $SUDO systemctl enable followup-wa2.service
@@ -53,6 +53,7 @@ if [ "$WA_ENABLED" = "1" ]; then
   fi
 fi
 $SUDO systemctl restart followup-bot.service
+$SUDO systemctl restart followup-samana.service || true
 if [ "${INSTALL_QUIET:-0}" != "1" ]; then
   echo "✅ установлено. Проверка:"
   .venv/bin/python -m fu check || true
