@@ -35,7 +35,16 @@ run_requests() {  # deploy/run-now.txt: «<id> <задачи...>» — выпо�
     "$DIR/.venv/bin/python" -m fu jobs $jobs >/tmp/fu-run-now.log 2>&1 \
     || .venv/bin/python -m fu jobs $jobs >>/tmp/fu-run-now.log 2>&1 || true
 }
-if ! git fetch -q origin "$BRANCH" 2>/tmp/fu-fetch.err; then
+# Запасной путь: если у этой папки нет доступа к GitHub (приватный репозиторий), а у папки отчёта он есть —
+# скачиваем код через неё.
+fetch_code() {
+  git fetch -q origin "$BRANCH" 2>/tmp/fu-fetch.err && return 0
+  local S="$DIR/../followup-status"
+  [ -d "$S/.git" ] || return 1
+  git -C "$S" fetch -q origin "+$BRANCH:refs/heads/_code" 2>>/tmp/fu-fetch.err || return 1
+  git fetch -q "$S" "+refs/heads/_code:refs/remotes/origin/$BRANCH" 2>>/tmp/fu-fetch.err
+}
+if ! fetch_code; then
   alert_once fetch "⚠️ Автообновление: не могу скачать код с GitHub ($(tail -1 /tmp/fu-fetch.err | cut -c1-150)). Попроси агента на VPS настроить доступ git для фоновых служб."
   exit 0
 fi

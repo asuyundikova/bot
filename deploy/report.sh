@@ -9,6 +9,11 @@ if [ ! -d "$STATUS_DIR/.git" ]; then
   git -C "$STATUS_DIR" checkout -q --orphan vps-status
 fi
 cd "$DIR" && .venv/bin/python -m fu status > "$STATUS_DIR/status.md" || exit 0
+{ echo; echo "## Доступ к GitHub"
+  git -C "$DIR" ls-remote -q --heads origin >/dev/null 2>&1 && echo "- папка кода: есть" || echo "- папка кода: НЕТ (обновления идут запасным путём через папку отчёта)"
+  [ "$(git -C "$DIR" remote get-url origin | sed 's#//[^@/]*@#//#')" = "$(git -C "$STATUS_DIR" remote get-url origin | sed 's#//[^@/]*@#//#')" ] \
+    && echo "- адреса репозитория у папок одинаковые" || echo "- адреса репозитория у папок разные"
+} >> "$STATUS_DIR/status.md" 2>/dev/null
 .venv/bin/python -m fu inbox-key > "$STATUS_DIR/inbox_pub.pem" 2>/dev/null || rm -f "$STATUS_DIR/inbox_pub.pem"
 cd "$STATUS_DIR"
 git add status.md inbox_pub.pem 2>/dev/null || git add status.md
