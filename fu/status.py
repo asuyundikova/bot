@@ -17,7 +17,25 @@ _MASK = [
 ]
 
 
+_KEYDUMP = re.compile(r"Buffer|Key|Ratchet|indexInfo|registrationId|chainKey|session", re.I)
+
+
+def drop_dumps(s: str) -> str:
+    """Журнал может содержать распечатки объектов (ключи сессий WhatsApp). В публичный отчёт — только обычные строки:
+    без отступа, без скобок-обёрток и без слов про ключи."""
+    out = []
+    for ln in s.splitlines():
+        t = ln.strip()
+        if ln[:1] in (" ", "\t") or t in ("{", "}", "},", "[", "]", "],") or t.endswith(": {") or t.endswith(": ["):
+            continue
+        if _KEYDUMP.search(ln) and ("<" in ln or "{" in ln):
+            continue
+        out.append(ln)
+    return "\n".join(out)
+
+
 def mask(s: str) -> str:
+    s = drop_dumps(s)
     for rx, rep in _MASK:
         s = rx.sub(rep, s)
     return s

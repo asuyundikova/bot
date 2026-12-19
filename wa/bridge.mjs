@@ -1,5 +1,5 @@
 // WhatsApp-мост: связанное устройство (как WhatsApp на компьютере). Читает личные чаты.
-// v9: без привязки мост не запрашивает коды сам — только после /wa_relink (флаг relink-requested); v8: названия групп номера (t:'groups'); v7: каждая попытка привязки — с чистыми ключами и вариантом Chrome (остальные WhatsApp отклоняет); v6: сначала вариант Chrome (он проходит), 4 попытки, 401 до привязки не считается отвязкой; v5: второй номер (FU_WA_INSTANCE=2 -> data/wa2, FU_WA_PHONE2); v4: отправка файлов из data/materials (ответы агентам); служебные сообщения — в data/system.log; в Telegram только код/QR привязки
+// v10: библиотека шифрования больше не печатает в журнал ключи сессий (объекты в console.* скрыты); v9: без привязки мост не запрашивает коды сам — только после /wa_relink (флаг relink-requested); v8: названия групп номера (t:'groups'); v7: каждая попытка привязки — с чистыми ключами и вариантом Chrome (остальные WhatsApp отклоняет); v6: сначала вариант Chrome (он проходит), 4 попытки, 401 до привязки не считается отвязкой; v5: второй номер (FU_WA_INSTANCE=2 -> data/wa2, FU_WA_PHONE2); v4: отправка файлов из data/materials (ответы агентам); служебные сообщения — в data/system.log; в Telegram только код/QR привязки
 // Отправляет ТОЛЬКО то, что Аида подтвердила двумя нажатиями в Telegram (data/wa/outbox.jsonl), с лимитами.
 // Не ставит «прочитано», не показывает «в сети», не трогает группы, не делает рассылок.
 // Пишет сообщения и историю в data/wa/events.jsonl — их забирает Python (fu/wa_live.py).
@@ -10,6 +10,12 @@ import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState, fetchL
 import pino from 'pino'
 import QRCode from 'qrcode'
 import { toRecord, pnDigits, canSend, safeFiles } from './extract.mjs'
+
+// libsignal печатает через console.info/warn/error целые объекты сессий с ключами — в журнал они попадать не должны.
+for (const m of ['log', 'info', 'warn', 'error', 'debug']) {
+  const orig = console[m].bind(console)
+  console[m] = (...a) => orig(...a.map(x => (x && typeof x === 'object' && !(x instanceof Error)) ? '[object hidden]' : x))
+}
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 loadEnv(path.join(ROOT, '.env'))
