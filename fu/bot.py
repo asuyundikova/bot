@@ -545,12 +545,16 @@ def on_callback(cq):
     elif kind == "p":
         from . import approve_mcp
         res = approve_mcp.answer(int(ident), action)
-        try:  # текст карточки приходит без разметки — правим только кнопки и отвечаем отдельной строкой
-            tg.api("editMessageReplyMarkup", chat_id=chat_id, message_id=cq["message"]["message_id"],
-                   reply_markup={"inline_keyboard": []})
+        try:  # вопрос после ответа убираем из чата, чтобы не копились
+            tg.api("deleteMessage", chat_id=chat_id, message_id=cq["message"]["message_id"])
         except Exception:
-            pass
-        tg.send(res)
+            try:
+                tg.api("editMessageReplyMarkup", chat_id=chat_id, message_id=cq["message"]["message_id"],
+                       reply_markup={"inline_keyboard": []})
+            except Exception:
+                pass
+        if action != "yes":  # «да» — без лишней строки; отказ и «30 минут не спрашивать» подтверждаем
+            tg.send(res)
     elif kind == "a":
         from . import assistant
         n = int(ident)
