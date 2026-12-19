@@ -1,0 +1,16 @@
+[Unit]
+Description=SAMANA group watcher: delete join/leave notices, tell Aida who left
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__
+Environment=HOME=__HOME__
+ExecStart=/usr/bin/python3 __DIR__/samana/watch.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
