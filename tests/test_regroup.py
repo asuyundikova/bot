@@ -228,3 +228,10 @@ def test_groups_event_from_bridge(env, tmp_cfg, tmp_path):
     wa_live.ingest(now=now)
     assert regroup.get("thrive state")["status"] == "joined"
     assert regroup.joined_groups() == ["Thrive Agents OG"]
+
+
+def test_no_cards_on_sunday(env, tmp_cfg, tmp_path):
+    load(tmp_path, "my_groups", "contacts", "directory")
+    regroup.set_settings(active=True)
+    assert regroup.tick(datetime(2026, 12, 20, 10, 0, tzinfo=DXB)) is None  # воскресенье
+    assert regroup.tick(datetime(2026, 12, 21, 10, 0, tzinfo=DXB))  # понедельник

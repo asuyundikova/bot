@@ -638,7 +638,7 @@ def tick(now: datetime | None = None) -> str | None:
     if not s.get("active"):
         return None
     now = now or datetime.now(ZoneInfo(CFG.tz))
-    if now.hour not in SLOTS:
+    if now.hour not in SLOTS or now.weekday() == 6:  # по воскресеньям агентства не отвечают — карточек нет
         return None
     slot = f"{now:%Y-%m-%d}-{now.hour}"
     if db.kv_get("regroup_slot") == slot:
