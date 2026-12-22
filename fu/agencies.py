@@ -69,14 +69,18 @@ def _int(s) -> int:
 
 
 def _url_rows(url: str) -> list[dict]:
-    """Google Таблица по ссылке: берём лист, где есть колонка с номером офиса."""
+    """Google Таблица по ссылке: берём лист со списком агентств; если таких несколько (осталась старая
+    версия) — тот, где больше колонок."""
     from . import regroup
+    best: tuple[int, str] | None = None
     for text in regroup.gsheet_csvs(url):
-        body = text.split("\n", 1)[1] if text.startswith("# лист") else text
-        if KEY_COL in body.split("\n", 1)[0]:
-            return [{(k or "").strip(): (v or "").strip() for k, v in r.items()}
-                    for r in csv.DictReader(io.StringIO(body.lstrip("\ufeff")))]
-    raise RuntimeError("в таблице нет листа со списком агентств (колонка «%s»)" % KEY_COL)
+        body = (text.split("\n", 1)[1] if text.startswith("# лист") else text).lstrip("\ufeff")
+        head = next(csv.reader(io.StringIO(body)), [])
+        if KEY_COL in [h.strip() for h in head] and (best is None or len(head) > best[0]):
+            best = (len(head), body)
+    if not best:
+        raise RuntimeError("в таблице нет листа со списком агентств (колонка «%s»)" % KEY_COL)
+    return [{(k or "").strip(): (v or "").strip() for k, v in r.items()} for r in csv.DictReader(io.StringIO(best[1]))]
 
 
 def import_file(path: str | Path) -> dict:
@@ -182,7 +186,7 @@ def card(a: dict) -> tuple[str, list]:
         lines.append(f"Шанс группы по Samana: {tg.esc(r['Шанс создать группу по Samana'])}"
                      + (f" — {tg.esc(r['Почему'])}" if r.get("Почему") else ""))
     buttons = []
-    for i in (1, 2, 3):
+    for i in range(1, 7):
         name, ph, em = r.get(f"Представитель {i}", ""), r.get(f"Телефон {i}", ""), r.get(f"Email {i}", "")
         if not (name or ph or em):
             continue

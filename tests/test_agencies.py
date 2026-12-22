@@ -79,3 +79,21 @@ def test_sheet_link_message_loads_without_ai(tmp_cfg, monkeypatch):
     bot.on_text({"chat": {"id": tmp_cfg.tg_owner_id}, "from": {"id": tmp_cfg.tg_owner_id}, "message_id": 1,
                  "text": "загрузи список агентств " + link})
     assert got == [("import", link)] and "Агентств в списке: 6" in sent[-1]
+
+
+def test_newest_sheet_wins_and_six_reps(tmp_cfg, monkeypatch):
+    sent = []
+    monkeypatch.setattr(tg, "send", lambda text, buttons=None, **kw: sent.append((text, buttons)))
+    monkeypatch.setattr(tg, "system", lambda *a, **k: None)
+    old = "# лист gid=9\n" + ",".join(HEAD) + "\n" + ",".join(ROWS[2]) + "\n"
+    head = ["Агентство", "Приоритет", "Брокеров", "Представитель 1", "Роль 1", "Телефон 1", "Email 1",
+            "Представитель 5", "Роль 5", "Телефон 5", "Email 5"] + ["x%d" % i for i in range(12)] + [agencies.KEY_COL]
+    row = ["NOWHERE BROKERS", "3 — крупные и средние", "9", "ANN ONE", "CEO", "+971500000011", "", "BOB FIVE",
+           "head of sales", "+971500000015", ""] + [""] * 12 + ["99993"]
+    new = "# лист gid=0\n" + ",".join(head) + "\n" + ",".join(row) + "\n"
+    monkeypatch.setattr(regroup, "gsheet_csvs", lambda url: [old, new])
+    agencies.import_file("https://docs.google.com/spreadsheets/d/FAKEFAKEFAKEFAKEFAKE00/edit")
+    agencies.show("nowhere")
+    text, buttons = sent[-1]
+    assert "Ann One</b> — CEO" in text and "Bob Five</b> — head of sales" in text
+    assert "https://wa.me/971500000015" in [b["url"] for r in buttons for b in r]
