@@ -241,3 +241,22 @@ def test_no_cards_on_sunday(env, tmp_cfg, tmp_path):
     regroup.set_settings(active=True)
     assert regroup.tick(datetime(2026, 12, 20, 10, 0, tzinfo=DXB)) is None  # воскресенье
     assert regroup.tick(datetime(2026, 12, 21, 10, 0, tzinfo=DXB))  # понедельник
+
+
+def test_could_not_return_with_reason(env, tmp_cfg, tmp_path):
+    load(tmp_path, "my_groups", "directory")
+    regroup.set_settings(active=True)
+    key = regroup.tick(datetime(2026, 12, 1, 10, 0, tzinfo=DXB))
+    _, buttons = regroup.card(regroup.get(key))
+    assert any(b.get("callback_data", "").startswith("g:fail:") for r in buttons for b in r)
+    regroup.update(key, status="failing")
+    text, buttons = regroup.card(regroup.get(key))
+    labels = [b["text"] for r in buttons for b in r]
+    assert "Почему не получилось?" in text and "Группы больше нет" in labels and "Компания закрылась" in labels
+    regroup.fail(key, regroup.FAIL["f2"])
+    text, buttons = regroup.card(regroup.get(key))
+    assert "Не получилось вернуть: Компания закрылась" in text and regroup.stats()["failed"] == 1
+    assert regroup.tick(datetime(2026, 12, 1, 12, 0, tzinfo=DXB)) != key  # повторно по нему не пишем
+    regroup.update(key, status="sent", sent_at="2026-12-01 10:05")
+    _, buttons = regroup.card(regroup.get(key))
+    assert [b["text"] for r in buttons for b in r] == ["🚫 Не получилось вернуть"]  # и после отправки тоже

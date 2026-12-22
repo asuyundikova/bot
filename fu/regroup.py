@@ -63,6 +63,8 @@ def _ensure():
             agency_key TEXT PRIMARY KEY, agency TEXT, phone TEXT, reason TEXT, tried TEXT DEFAULT '[]',
             status TEXT DEFAULT 'todo', text TEXT, card_at TEXT, sent_at TEXT, tg_message_id INTEGER);
         """)
+        if "note" not in [r["name"] for r in c.execute("PRAGMA table_info(rg_targets)")]:
+            c.execute("ALTER TABLE rg_targets ADD COLUMN note TEXT")  # почему не получилось вернуть в группу
 
 
 _STOP = r"\b(real\s*estate|realestate|properties|property|realty|brokers?|brokerage|llc|l\.l\.c|fze|fzco|dubai|uae|" \
@@ -472,6 +474,15 @@ def summary() -> dict:
 
 # ---------- карточки ----------
 
+FAIL = {"f1": "Группы больше нет", "f2": "Компания закрылась", "f3": "Отказали добавить",
+        "f4": "Не отвечают", "f5": "Человек там больше не работает"}
+
+
+def fail(key: str, note: str) -> dict:
+    """Не получилось вернуть в группу: агентство уходит из очереди, причина остаётся в карточке и в выгрузке."""
+    return update(key, status="failed", note=note.strip()[:200])
+
+
 def settings() -> dict:
     return db.kv_get("regroup_settings", {}) or {}
 
@@ -579,11 +590,20 @@ def card(t: dict) -> tuple[str, list]:
     st = t["status"]
     if st == "joined":
         return (f"👥 <b>{tg.esc(t['agency'])}</b>\n✅ Ты {tg.esc(t.get('reason') or 'уже в группе')} — писать не нужно."), []
+    k = t["agency_key"]
+    fail_btn = {"text": "🚫 Не получилось вернуть", "callback_data": f"g:fail:{k}"[:64]}
+    if st == "failed":
+        return head + f"\n\n🚫 Не получилось вернуть: {tg.esc(t.get('note') or 'причина не указана')}", \
+            [[{"text": "↩️ Вернуть в работу", "callback_data": f"g:no:{k}"[:64]}]]
+    if st == "failing":  # выбор причины
+        return head + "\n\n🚫 <b>Почему не получилось?</b>", \
+            [[{"text": label, "callback_data": f"g:{code}:{k}"[:64]}] for code, label in FAIL.items()] \
+            + [[{"text": "✍️ Другая причина", "callback_data": f"g:fother:{k}"[:64]},
+                {"text": "Отмена", "callback_data": f"g:no:{k}"[:64]}]]
     if st in ("queued", "sent", "replied", "skipped", "removed"):
         head += {"queued": "\n\n⏳ Отправляется…", "sent": "\n\n✅ Отправлено", "replied": "\n\n💬 Ответил",
                  "skipped": "\n\n⏭ Пропущено", "removed": "\n\n🗑 Агентство убрано"}[st]
-        return head, []
-    k = t["agency_key"]
+        return head, ([[fail_btn]] if st in ("sent", "replied") else [])
     rows = [[{"text": "💬 Написать в WhatsApp", "url": phones.wa_link(t["phone"], t.get("text") or "")}]
             + tg.copy_button(t.get("text") or "")]
     if CFG.wa_send:
@@ -592,6 +612,7 @@ def card(t: dict) -> tuple[str, list]:
                  {"text": "👤 Другой человек", "callback_data": f"g:next:{k}"[:64]}])
     rows.append([{"text": "⏭ Пропустить", "callback_data": f"g:skip:{k}"[:64]},
                  {"text": "🗑 Убрать агентство", "callback_data": f"g:del:{k}"[:64]}])
+    rows.append([fail_btn])
     return head, rows
 
 

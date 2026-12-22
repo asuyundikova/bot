@@ -455,6 +455,9 @@ def on_text(msg):
             queue.post_card(card, row)
             return None
         run_bg("Переписываю", job, lambda _r: None)
+    elif kind == "rg_fail":
+        from . import regroup
+        regroup.fail(waiting[2], text)
     elif kind == "ar_edit":
         from . import agent_req
         agent_req._set(waiting[2], reply=text, tg_message_id=None)
@@ -634,8 +637,15 @@ def on_callback(cq):
                       {"text": "Отмена", "callback_data": f"g:no:{key}"[:64]}]])
         elif action == "yes":
             regroup.queue_send(key)
-        elif action == "no":
-            regroup.update(key, status="card")
+        elif action == "no":  # отмена / вернуть в работу: туда, где карточка была
+            regroup.update(key, status="sent" if t.get("sent_at") else "card")
+        elif action == "fail":
+            regroup.update(key, status="failing")
+        elif action in regroup.FAIL:
+            regroup.fail(key, regroup.FAIL[action])
+        elif action == "fother":
+            pending_input[chat_id] = ("rg_fail", 0, key)
+            tg.send("Напиши коротко, почему не получилось — запишу в карточку.")
         elif action == "done":
             regroup.update(key, status="sent", sent_at=time.strftime("%Y-%m-%d %H:%M"))
         elif action == "skip":
