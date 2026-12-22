@@ -23,8 +23,10 @@ def loaded(tmp_cfg, tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(tg, "send", lambda text, buttons=None, **kw: sent.append((text, buttons)))
     monkeypatch.setattr(tg, "system", lambda *a, **k: None)
-    regroup.add_my_groups([{"agency": "Thrive State", "group": "OBG - Thrive State"}])
-    regroup.set_joined_groups(["Example Homes x OBG", "Family"])
+    regroup.add_my_groups([{"agency": "Thrive State", "group": "OBG - Thrive State"},
+                           {"agency": "Example Homes", "group": "Example Homes x OBG"},
+                           {"agency": "Prime", "group": "OBG - Prime"}])
+    regroup.set_joined_groups(["Example Homes x OBG", "OBG - Prime", "Nowhere friends", "Family"])
     f = tmp_path / "agencies.csv"
     with f.open("w", encoding="utf-8-sig", newline="") as fh:
         w = csv.writer(fh)
@@ -97,3 +99,19 @@ def test_newest_sheet_wins_and_six_reps(tmp_cfg, monkeypatch):
     text, buttons = sent[-1]
     assert "Ann One</b> — CEO" in text and "Bob Five</b> — head of sales" in text
     assert "https://wa.me/971500000015" in [b["url"] for r in buttons for b in r]
+
+
+def test_similar_word_is_not_a_group(loaded, tmp_path):
+    """«Prime Vision» — не «Prime», а слово из названия чужой группы WhatsApp не делает агентство «в группе»."""
+    f = tmp_path / "more.csv"
+    rows = [["PRIME VISION REAL ESTATE"] + [""] * 18 + ["88801"], ["PRIME REAL ESTATE L.L.C"] + [""] * 18 + ["88802"],
+            ["THRIVE STATE INTERNATIONAL"] + [""] * 18 + ["88803"]]
+    with f.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(HEAD)
+        w.writerows(rows)
+    agencies.import_file(f)
+    assert agencies.get("88801")["grp"] == "none"   # похожее слово
+    assert agencies.get("88802")["grp"] == "in"     # то же агентство
+    assert agencies.get("88803")["grp"] == "obg"    # название начинается с названия из её списка
+    assert agencies.get("99993")["grp"] == "none"   # «Nowhere friends» — не группа агентства из её списка

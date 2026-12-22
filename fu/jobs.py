@@ -164,7 +164,13 @@ def _coach_invite():
     return "Обучение: приглашение отправлено"
 
 
+def _agencies_mark():
+    from . import agencies
+    return f"Список агентств: отметки групп пересчитаны — {agencies.mark_groups()}"
+
+
 JOBS = {
+    "agencies_mark": ("Список агентств: пересчитать отметки групп", _agencies_mark, lambda: True),
     "coach_invite": ("Обучение: предложить начать", _coach_invite, lambda: True),
     "crm_sync": ("Обновить список из CRM", _crm_sync, lambda: CFG.crm_enabled),
     "news": ("Собрать новости", _news, lambda: True),

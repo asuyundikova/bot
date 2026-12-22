@@ -98,12 +98,13 @@ def import_file(path: str | Path) -> dict:
 
 
 def mark_groups() -> dict:
-    """Отметка по каждому агентству: в группе сейчас / группа была в OBG / группы не было."""
+    """Отметка по каждому агентству: в группе сейчас / группа была в OBG / группы не было.
+    «В группе» и «была в OBG» — только для агентств из списка групп Аиды (её Excel): название совпадает целиком
+    или начинается с него. Просто похожее слово в названии какой-то группы WhatsApp отметкой не считается."""
     from . import regroup
     _ensure()
     regroup._ensure()
     subjects = regroup.joined_groups()
-    norm = [(s, f" {regroup._norm_group(s)} ") for s in subjects]
     with db.conn() as c:
         obg: dict[str, list[str]] = {}
         for r in c.execute("SELECT agency_key, group_name, agency FROM rg_groups WHERE agency_key!=''"):
@@ -115,8 +116,11 @@ def mark_groups() -> dict:
     def obg_key(k: str) -> str:
         if k in obg:
             return k
-        for o in obg_keys:  # «thrive state» ↔ «thrive state international»: совпадение целыми словами
-            if len(o) >= 5 and len(k) >= 5 and (f" {o} " in f" {k} " or f" {k} " in f" {o} "):
+        # «thrive state» ↔ «thrive state international»: только когда совпадает название из двух и более слов.
+        # Одно общее слово («prime», «elite», «homes») — не совпадение: так отмечались сотни чужих агентств.
+        for o in obg_keys:
+            short, long_ = (o, k) if len(o) <= len(k) else (k, o)
+            if len(short.split()) >= 2 and len(short) >= 8 and f" {long_} ".startswith(f" {short} "):
                 return o
         return ""
 
@@ -127,8 +131,6 @@ def mark_groups() -> dict:
         if k not in joined_cache:
             ok = obg_key(k)
             hit = regroup.match_joined(ok, obg.get(ok, []), subjects) if ok else ""
-            if not hit and len(k) >= 5:
-                hit = next((s for s, ns in norm if f" {k} " in ns), "")
             joined_cache[k] = json.dumps(["in", hit] if hit else ["obg", obg[ok][0]] if ok else ["none", ""])
         st, name = json.loads(joined_cache[k])
         out[st] += 1
