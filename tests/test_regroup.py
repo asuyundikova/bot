@@ -209,6 +209,12 @@ def test_already_in_group_is_skipped(env, tmp_cfg, tmp_path):
     assert any("EDIT" in t and "писать не нужно" in t for t, _ in env)   # присланная карточка погасла
     assert regroup.tick(datetime(2026, 12, 1, 12, 0, tzinfo=DXB)) is None  # новых карточек по ним нет
     assert regroup.summary()["already_in"] == 2 and first
+    # из одной группы её, оказывается, удалили (название просто висело в списке) — агентство возвращается в очередь
+    regroup.set_joined_groups(["Thrive Agents OG 🏠", "Family"], "")
+    assert regroup.get("thrive state")["status"] == "joined"
+    back = regroup.get("allsopp allsopp")
+    assert back["status"] == "todo" and back["phone"] and "уже в группе" not in (back["reason"] or "")
+    assert regroup.tick(datetime(2026, 12, 1, 14, 0, tzinfo=DXB)) == "allsopp allsopp"
 
 
 def test_group_matching_rules():

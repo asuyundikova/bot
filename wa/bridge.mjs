@@ -1,5 +1,5 @@
 // WhatsApp-мост: связанное устройство (как WhatsApp на компьютере). Читает личные чаты.
-// v11: после отвязки (401) ключи удаляются — мост больше не подключается к WhatsApp до /wa_relink; v10: библиотека шифрования больше не печатает в журнал ключи сессий (объекты в console.* скрыты); v9: без привязки мост не запрашивает коды сам — только после /wa_relink (флаг relink-requested); v8: названия групп номера (t:'groups'); v7: каждая попытка привязки — с чистыми ключами и вариантом Chrome (остальные WhatsApp отклоняет); v6: сначала вариант Chrome (он проходит), 4 попытки, 401 до привязки не считается отвязкой; v5: второй номер (FU_WA_INSTANCE=2 -> data/wa2, FU_WA_PHONE2); v4: отправка файлов из data/materials (ответы агентам); служебные сообщения — в data/system.log; в Telegram только код/QR привязки
+// v12: в список групп попадают только те, где номер реально участник (группы, из которых удалили, WhatsApp оставляет в списке); v11: после отвязки (401) ключи удаляются — мост больше не подключается к WhatsApp до /wa_relink; v10: библиотека шифрования больше не печатает в журнал ключи сессий (объекты в console.* скрыты); v9: без привязки мост не запрашивает коды сам — только после /wa_relink (флаг relink-requested); v8: названия групп номера (t:'groups'); v7: каждая попытка привязки — с чистыми ключами и вариантом Chrome (остальные WhatsApp отклоняет); v6: сначала вариант Chrome (он проходит), 4 попытки, 401 до привязки не считается отвязкой; v5: второй номер (FU_WA_INSTANCE=2 -> data/wa2, FU_WA_PHONE2); v4: отправка файлов из data/materials (ответы агентам); служебные сообщения — в data/system.log; в Telegram только код/QR привязки
 // Отправляет ТОЛЬКО то, что Аида подтвердила двумя нажатиями в Telegram (data/wa/outbox.jsonl), с лимитами.
 // Не ставит «прочитано», не показывает «в сети», не трогает группы, не делает рассылок.
 // Пишет сообщения и историю в data/wa/events.jsonl — их забирает Python (fu/wa_live.py).
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState, fetchLatestWaWebVersion } from '@whiskeysockets/baileys'
 import pino from 'pino'
 import QRCode from 'qrcode'
-import { toRecord, pnDigits, canSend, safeFiles } from './extract.mjs'
+import { toRecord, pnDigits, canSend, safeFiles, memberGroups } from './extract.mjs'
 
 // libsignal печатает через console.info/warn/error целые объекты сессий с ключами — в журнал они попадать не должны.
 for (const m of ['log', 'info', 'warn', 'error', 'debug']) {
@@ -132,8 +132,12 @@ async function reportGroups (sock) {
   try {
     if (sock !== currentSock) return
     const all = await sock.groupFetchAllParticipating()
-    const subjects = Object.values(all || {}).map(g => g.subject).filter(Boolean)
-    emit({ t: 'groups', subjects, ts: Math.floor(Date.now() / 1000) })
+    const { total, subjects } = memberGroups(all, sock.user)
+    if (total && !subjects.length) { // не смогли определить участие — старый список не трогаем, чтобы не ошибиться в другую сторону
+      syslog(`groups: ${total} в списке, участие не определилось — отметки не меняю`)
+      return
+    }
+    emit({ t: 'groups', subjects, total, ts: Math.floor(Date.now() / 1000) })
   } catch (e) { syslog('groups: ' + e.message) }
 }
 setInterval(() => { if (currentSock) reportGroups(currentSock) }, 6 * 3600 * 1000)

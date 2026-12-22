@@ -171,6 +171,9 @@ def _ingest_one(inst: str, now: float | None = None) -> dict:
             from . import regroup
             try:
                 regroup.set_joined_groups(ev.get("subjects") or [], inst)
+                from . import agencies
+                if agencies.stats():  # отметки в списке агентств — по свежему списку групп
+                    agencies.mark_groups()
             except Exception as e:
                 log.warning("groups: %s", e)
         elif t == "sent":

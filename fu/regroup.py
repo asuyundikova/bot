@@ -429,9 +429,10 @@ def apply_joined() -> int:
     subjects = joined_groups()
     if not subjects:
         return 0
-    n = 0
+    n = back = 0
     with db.conn() as c:
         targets = [dict(r) for r in c.execute("SELECT * FROM rg_targets WHERE status IN ('todo','card')")]
+        was_joined = [dict(r) for r in c.execute("SELECT * FROM rg_targets WHERE status='joined'")]
         groups: dict[str, list[str]] = {}
         for r in c.execute("SELECT agency_key, group_name FROM rg_groups WHERE group_name!=''"):
             groups.setdefault(r["agency_key"], []).append(r["group_name"])
@@ -440,8 +441,16 @@ def apply_joined() -> int:
         if hit:
             update(t["agency_key"], status="joined", reason=f"уже в группе «{hit}»")
             n += 1
-    if n:
-        tg.system(f"regroup: {n} agencies skipped, already in their groups")
+    # снятые раньше как «уже в группе», но группы среди действующих больше нет (Аиду оттуда удалили,
+    # название просто осталось в списке WhatsApp) — возвращаем в очередь
+    for t in was_joined:
+        if not match_joined(t["agency_key"], groups.get(t["agency_key"], []), subjects):
+            cands = candidates(t["agency_key"], json.loads(t.get("tried") or "[]"))
+            kw = {"phone": cands[0]["phone"], "reason": _reason(cands[0])} if cands else {"reason": ""}
+            update(t["agency_key"], status="todo", tg_message_id=None, text=None, card_at=None, **kw)
+            back += 1
+    if n or back:
+        tg.system(f"regroup: {n} agencies skipped (already in their groups), {back} returned to the queue")
     return n
 
 

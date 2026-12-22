@@ -100,3 +100,14 @@ export function safeFiles (files, materialsDir, pathMod) {
   }
   return out
 }
+
+// Группы, где номер действительно участник. WhatsApp оставляет в списке и группы, из которых номер удалён:
+// у таких в participants нашего номера нет (или список пуст).
+export function memberGroups (all, me) {
+  const user = j => String(j || '').split('@')[0].split(':')[0]
+  const mine = new Set([me?.id, me?.lid, me?.phoneNumber].map(user).filter(Boolean))
+  const groups = Object.values(all || {}).filter(g => g && g.subject)
+  const member = groups.filter(g => (g.participants || []).some(p =>
+    [p.id, p.lid, p.phoneNumber, p.jid].some(x => x && mine.has(user(x)))))
+  return { total: groups.length, subjects: member.map(g => g.subject) }
+}

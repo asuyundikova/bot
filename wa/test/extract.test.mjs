@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { messageText, toRecord, isDirect, toSeconds } from '../extract.mjs'
+import { memberGroups as _mg } from '../extract.mjs'
 
 test('text kinds', () => {
   assert.equal(messageText({ conversation: 'Привет' }), 'Привет')
@@ -47,4 +48,18 @@ test('send limits', async () => {
   const day = new Date(1010 * 1000).toISOString().slice(0, 10)
   assert.equal(canSend({ day, count: 2 }, rec, 1010, cfg).ok, false)
   assert.equal(canSend({}, { ...rec, phone: '12' }, 1010, cfg).ok, false)
+})
+
+test('memberGroups: только группы, где номер участник', () => {
+  const me = { id: '971500000001:12@s.whatsapp.net', lid: '111222333:12@lid' }
+  const all = {
+    a: { subject: 'OBG - In by phone', participants: [{ id: '971500000009@s.whatsapp.net' }, { id: '971500000001@s.whatsapp.net' }] },
+    b: { subject: 'OBG - In by lid', participants: [{ id: '111222333@lid' }] },
+    c: { subject: 'OBG - In by alt', participants: [{ id: '999@lid', phoneNumber: '971500000001@s.whatsapp.net' }] },
+    d: { subject: 'OBG - Removed', participants: [{ id: '971500000009@s.whatsapp.net' }] },
+    e: { subject: 'OBG - Removed empty', participants: [] }
+  }
+  const r = _mg(all, me)
+  assert.equal(r.total, 5)
+  assert.deepEqual(r.subjects, ['OBG - In by phone', 'OBG - In by lid', 'OBG - In by alt'])
 })
