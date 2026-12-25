@@ -275,6 +275,10 @@ def on_document(msg):
         files.mkdir(parents=True, exist_ok=True)
         dest = files / f"{int(time.time())}-{name.replace('/', '_')}"
         tg.download(doc["file_id"], dest)
+        if low.endswith(".vcf") and re.search(r"таблиц|excel|эксел|обзвон|звон", msg.get("caption") or "", re.I):
+            from . import callsheet  # телефонная книга -> таблица для обзвона, без ассистента
+            tg.spawn(callsheet.send, dest)
+            return
         from . import agencies
         if agencies.is_agencies_file(dest):  # список агентств с представителями — грузим сразу, без ассистента
             tg.send(agencies.summary_text(agencies.import_file(dest)))

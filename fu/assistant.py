@@ -45,7 +45,7 @@ SCHEMA = {
                                                     "mail_settings", "mail_test", "mail_unsub", "mail_status",
                                                     "agency_show", "agencies_export", "agencies_status", "agencies_import",
                                                     "coach_start", "coach_pause", "coach_lesson", "coach_roleplay",
-                                                    "coach_log", "coach_report", "samana_notes"]},
+                                                    "coach_log", "coach_report", "samana_notes", "contacts_sheet"]},
                 "count": {"type": "integer", "description": "coach_log: сколько"},
                 "what": {"type": "string", "enum": ["meetings", "agent_touches", "followups", "posts"],
                          "description": "coach_log: что считать"},
@@ -104,6 +104,9 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
   (what, count) — «была встреча с агентством», «сделала 4 звонка агентам», «выложила видео»; coach_report
   (period day/week) — «что я сделала сегодня / за неделю»; samana_notes (path = присланный файл) — конспект встречи
   или материал Samana для уроков (остаётся только на сервере).
+- contacts_sheet (path = присланный .vcf, пусто — последний присланный) — «сделай таблицу из моих контактов»,
+  «контакты в эксель для обзвона»: Excel со всеми контактами телефонной книги и колонками для отметок о звонках.
+  Если Аида прислала .vcf без пояснений — спроси: таблица для обзвона или контакты агентов для групп.
 - email_lead (lead_id, text = пожелания) — письмо лиду без WhatsApp: три готовых варианта, каждый открывается
   целиком с фото,
   отправка из CRM только после её «Да, отправить». Найди lead_id через list_my_leads (search по имени).
@@ -344,6 +347,9 @@ def apply(actions: list[dict]) -> None:
                             f"{r['files']}). Цифры из него в уроках будут с пометкой «на слух».")
                 except Exception as e:
                     tg.send(f"Конспект не загрузился: {tg.esc(str(e)[:200])}")
+        elif t == "contacts_sheet":
+            from . import callsheet
+            callsheet.send(a.get("path") or None)
         elif t == "agency_show" and a.get("text"):
             from . import agencies
             agencies.show(a["text"])
