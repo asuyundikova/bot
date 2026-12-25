@@ -190,6 +190,20 @@ def _contacts_sheet():
     return "Таблица контактов для обзвона: " + ("отправлена" if src else "файла контактов на сервере нет")
 
 
+def _coach_start():
+    """Аида попросила начать обучение (в облачном чате): запуск без кнопки, первый урок — завтра утром."""
+    from . import coach, tg
+    was = coach.state()
+    st = coach.start()
+    if was.get("active") and was.get("start"):
+        return f"Обучение уже идёт с {was['start']}"
+    tg.send(f"🎓 <b>Обучение запущено.</b> Неделя {coach.week()}. Первый урок — завтра в {st.get('morning', '08:15')} "
+            "(текст + голос, можно слушать по дороге). По воскресеньям уроков нет — только отчёт недели в 19:00.
+"
+            "Другое время: «урок в 7:30». Урок прямо сейчас: «дай урок». Тренировка: «давай тренировку».")
+    return f"Обучение запущено, урок в {st.get('morning', '08:15')}"
+
+
 def _agencies_mark():
     from . import agencies
     return f"Список агентств: отметки групп пересчитаны — {agencies.mark_groups()}"
@@ -200,6 +214,7 @@ JOBS = {
     "regroup_samana": ("Группы агентств: режим Samana", _regroup_samana, lambda: True),
     "groups_list": ("Список моих групп файлом", _groups_list, lambda: True),
     "contacts_sheet": ("Таблица контактов для обзвона", _contacts_sheet, lambda: True),
+    "coach_start": ("Обучение: запустить", _coach_start, lambda: True),
     "coach_invite": ("Обучение: предложить начать", _coach_invite, lambda: True),
     "crm_sync": ("Обновить список из CRM", _crm_sync, lambda: CFG.crm_enabled),
     "news": ("Собрать новости", _news, lambda: True),

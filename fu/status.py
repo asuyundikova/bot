@@ -102,6 +102,11 @@ def build() -> str:
         try:
             from . import agencies, regroup
             lines.append(f"- Список агентств (в группе / была в OBG / нет): {agencies.stats() or 'не загружен'}")
+            from . import coach
+            cs = coach.state()
+            lines.append("- Обучение: " + (f"{'идёт' if cs.get('active') else 'на паузе'}, старт {cs.get('start')}, "
+                                           f"неделя {coach.week()}, урок в {cs.get('morning', '08:15')}, последние события: "
+                                           f"{cs.get('last')}" if cs.get("start") else "не запущено"))
             lines.append(f"- Группы WhatsApp, где состоит номер: {len(regroup.joined_groups())}; "
                          f"возврат в группы: {regroup.stats()} (joined = уже в группе)")
         except Exception as e:
