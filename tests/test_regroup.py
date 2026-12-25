@@ -280,3 +280,15 @@ def test_switch_to_samana(env, tmp_cfg, tmp_path):
     assert regroup.get(other)["status"] == "todo"
     assert regroup.tick(datetime(2026, 12, 1, 12, 0, tzinfo=DXB)) == other
     assert "группа Samana" in regroup.card(regroup.get(other))[0]
+
+
+def test_export_groups(env, tmp_cfg, tmp_path):
+    import openpyxl
+    load(tmp_path, "my_groups", "directory")
+    regroup.set_joined_groups(["Thrive Agents OG"], "")
+    out, n = regroup.export_groups()
+    ws = openpyxl.load_workbook(out).active
+    rows = list(ws.iter_rows(values_only=True))
+    assert n == len(rows) - 1 >= 2 and rows[0][1] == "Группа"
+    assert {r[3] for r in rows[1:]} == {"да", "нет"}
+    assert not any("971" in str(x) for r in rows for x in r)  # телефонов в списке нет

@@ -173,6 +173,16 @@ def _regroup_samana():
     return f"Группы: режим Samana, возвращено {r['returned']}, обновлено карточек {r['rewritten']}"
 
 
+def _groups_list():
+    from . import regroup, tg
+    out, n = regroup.export_groups()
+    if not n:
+        tg.send("Списка групп у меня нет — пришли Excel или фото со списком групп ещё раз.")
+        return "Список групп: пусто"
+    tg.send_file(out, f"👥 Все твои группы из списка OBG: {n}. Только названия и что с каждой сейчас, без телефонов.")
+    return f"Список групп отправлен: {n}"
+
+
 def _contacts_sheet():
     from . import callsheet
     src = callsheet.latest_vcf()
@@ -188,6 +198,7 @@ def _agencies_mark():
 JOBS = {
     "agencies_mark": ("Список агентств: пересчитать отметки групп", _agencies_mark, lambda: True),
     "regroup_samana": ("Группы агентств: режим Samana", _regroup_samana, lambda: True),
+    "groups_list": ("Список моих групп файлом", _groups_list, lambda: True),
     "contacts_sheet": ("Таблица контактов для обзвона", _contacts_sheet, lambda: True),
     "coach_invite": ("Обучение: предложить начать", _coach_invite, lambda: True),
     "crm_sync": ("Обновить список из CRM", _crm_sync, lambda: CFG.crm_enabled),

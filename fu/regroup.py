@@ -489,6 +489,41 @@ def settings() -> dict:
     return db.kv_get("regroup_settings", {}) or {}
 
 
+STATUS_RU = {"todo": "в очереди", "card": "карточка у тебя в чате", "queued": "отправляется", "sent": "написала",
+             "replied": "ответили", "skipped": "пропущено", "removed": "убрано", "joined": "уже в группе",
+             "failed": "не получилось", "failing": "карточка у тебя в чате"}
+
+
+def export_groups():
+    """Excel: все группы Аиды из её списка (только названия и статус, без телефонов)."""
+    import openpyxl
+    from openpyxl.styles import Font
+    _ensure()
+    subjects = joined_groups()
+    with db.conn() as c:
+        rows = [dict(r) for r in c.execute(
+            "SELECT g.group_name, g.agency, g.agency_key, t.status, t.note FROM rg_groups g "
+            "LEFT JOIN rg_targets t ON t.agency_key=g.agency_key ORDER BY lower(g.agency), lower(g.group_name)")]
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Мои группы"
+    ws.append(["№", "Группа", "Агентство", "Я сейчас в группе", "Что с ней", "Причина, если не получилось"])
+    for c_ in ws[1]:
+        c_.font = Font(bold=True)
+    for i, r in enumerate(rows, 1):
+        name = r["group_name"] or f"OBG - {r['agency']}"
+        inside = bool(subjects) and match_joined(r["agency_key"], [r["group_name"]] if r["group_name"] else [], subjects)
+        ws.append([i, name, r["agency"], "да" if inside else "нет", STATUS_RU.get(r["status"] or "", ""), r["note"] or ""])
+    for col, w in zip("ABCDEF", (5, 44, 36, 18, 24, 34)):
+        ws.column_dimensions[col].width = w
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:F{len(rows) + 1}"
+    out = CFG.data_dir / "files" / "my_groups.xlsx"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(out)
+    return out, len(rows)
+
+
 def samana() -> bool:
     return settings().get("mode") == "samana"
 
