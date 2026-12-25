@@ -63,7 +63,8 @@ def parse(text: str) -> list[dict]:
 
 
 def latest_vcf() -> Path | None:
-    files = sorted((CFG.data_dir / "files").glob("*.vcf"), key=lambda p: p.stat().st_mtime)
+    # самый большой из присланных: полная книга больше, чем отдельные карточки контактов
+    files = sorted((CFG.data_dir / "files").glob("*.vcf"), key=lambda p: (p.stat().st_size, p.stat().st_mtime))
     return files[-1] if files else None
 
 

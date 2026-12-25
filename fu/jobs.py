@@ -164,6 +164,13 @@ def _coach_invite():
     return "Обучение: приглашение отправлено"
 
 
+def _contacts_sheet():
+    from . import callsheet
+    src = callsheet.latest_vcf()
+    callsheet.send()
+    return "Таблица контактов для обзвона: " + ("отправлена" if src else "файла контактов на сервере нет")
+
+
 def _agencies_mark():
     from . import agencies
     return f"Список агентств: отметки групп пересчитаны — {agencies.mark_groups()}"
@@ -171,6 +178,7 @@ def _agencies_mark():
 
 JOBS = {
     "agencies_mark": ("Список агентств: пересчитать отметки групп", _agencies_mark, lambda: True),
+    "contacts_sheet": ("Таблица контактов для обзвона", _contacts_sheet, lambda: True),
     "coach_invite": ("Обучение: предложить начать", _coach_invite, lambda: True),
     "crm_sync": ("Обновить список из CRM", _crm_sync, lambda: CFG.crm_enabled),
     "news": ("Собрать новости", _news, lambda: True),
