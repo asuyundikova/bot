@@ -48,3 +48,48 @@ def test_excel_and_bot(tmp_cfg, monkeypatch):
     (d / "1-book.vcf").unlink()
     callsheet.send()
     assert "Экспортировать" in sent[-1]  # файла нет — объясняем, как выгрузить контакты
+
+
+class _WS:
+    id = 7
+
+    def __init__(self):
+        self.rows = []
+
+    def get_all_values(self):
+        return [list(map(str, r)) for r in self.rows]
+
+    def update(self, values, range_name, value_input_option=None):
+        self.rows = [list(v) for v in values]
+
+    def append_rows(self, rows, value_input_option=None):
+        self.rows += rows
+
+    def freeze(self, **k): pass
+    def format(self, *a): pass
+
+
+class _SH:
+    id = "SHEET"
+
+    def __init__(self):
+        self.ws = None
+
+    def worksheet(self, title):
+        if not self.ws:
+            raise KeyError(title)
+        return self.ws
+
+    def add_worksheet(self, **k):
+        self.ws = _WS()
+        return self.ws
+
+
+def test_google_sheet_keeps_her_comments(tmp_cfg):
+    sh, rows = _SH(), callsheet.parse(VCF)
+    url, added = callsheet.to_gsheet(rows[:1], sh)
+    assert added == 1 and url.endswith("#gid=7") and sh.ws.rows[0] == callsheet.HEAD
+    sh.ws.rows[1][10] = "перезвонить в четверг"          # её комментарий
+    _, added = callsheet.to_gsheet(rows, sh)              # книгу загрузили снова, контактов стало больше
+    assert added == 1 and len(sh.ws.rows) == 3 and sh.ws.rows[1][10] == "перезвонить в четверг"
+    assert callsheet.to_gsheet(rows, sh)[1] == 0

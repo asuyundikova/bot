@@ -164,6 +164,15 @@ def _coach_invite():
     return "Обучение: приглашение отправлено"
 
 
+def _regroup_samana():
+    from . import regroup, tg
+    r = regroup.switch_to_samana()
+    tg.send("🔁 Группы агентств переключены на Samana: в карточках теперь текст «давай сделаю группу Samana – "
+            f"агентство». Вернула в очередь тёплых (ты в их группе OBG): {r['returned']}; обновила текст в "
+            f"присланных карточках: {r['rewritten']}. Темп прежний, по воскресеньям карточек нет.")
+    return f"Группы: режим Samana, возвращено {r['returned']}, обновлено карточек {r['rewritten']}"
+
+
 def _contacts_sheet():
     from . import callsheet
     src = callsheet.latest_vcf()
@@ -178,6 +187,7 @@ def _agencies_mark():
 
 JOBS = {
     "agencies_mark": ("Список агентств: пересчитать отметки групп", _agencies_mark, lambda: True),
+    "regroup_samana": ("Группы агентств: режим Samana", _regroup_samana, lambda: True),
     "contacts_sheet": ("Таблица контактов для обзвона", _contacts_sheet, lambda: True),
     "coach_invite": ("Обучение: предложить начать", _coach_invite, lambda: True),
     "crm_sync": ("Обновить список из CRM", _crm_sync, lambda: CFG.crm_enabled),

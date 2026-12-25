@@ -428,6 +428,8 @@ def set_joined_groups(subjects: list[str], inst: str = "") -> int:
 def apply_joined() -> int:
     """Агентства, в чьих группах Аида уже есть, снимаются с очереди; уже присланные карточки гаснут."""
     _ensure()
+    if samana():  # группа OBG теперь не причина пропускать агентство: там как раз самые тёплые контакты
+        return 0
     subjects = joined_groups()
     if not subjects:
         return 0
@@ -485,6 +487,33 @@ def fail(key: str, note: str) -> dict:
 
 def settings() -> dict:
     return db.kv_get("regroup_settings", {}) or {}
+
+
+def samana() -> bool:
+    return settings().get("mode") == "samana"
+
+
+def switch_to_samana() -> dict:
+    """Аида перешла в Samana. Очередь та же, но текст — «давай сделаю группу Samana - <агентство>»;
+    агентства, снятые как «уже в группе OBG», возвращаются в очередь первыми; присланные, но не
+    отправленные карточки получают новый текст. Уже отправленное не трогаем."""
+    _ensure()
+    set_settings(mode="samana")
+    with db.conn() as c:
+        joined = [dict(r) for r in c.execute("SELECT * FROM rg_targets WHERE status='joined'")]
+        cards = [r["agency_key"] for r in c.execute("SELECT agency_key FROM rg_targets WHERE status='card'")]
+    back = 0
+    for t in joined:
+        cands = candidates(t["agency_key"], json.loads(t.get("tried") or "[]"))
+        if not cands:
+            continue
+        update(t["agency_key"], status="todo", tg_message_id=None, text=None, card_at=None, phone=cands[0]["phone"],
+               reason="тёплый контакт: ты состоишь в их группе OBG; " + _reason(cands[0]))
+        back += 1
+    for k in cards:
+        update(k, text=write_text(get(k)))
+    db.kv_set("regroup_done_noted", None)
+    return {"returned": back, "rewritten": len(cards)}
 
 
 def set_settings(**kw) -> dict:
@@ -566,6 +595,14 @@ def write_text(t: dict) -> str:
     name = first_name(p.get("name") or "")
     num = new_phone()
     thanks = THANKS[lang][sum(map(ord, t["agency_key"])) % 2]
+    if samana():  # Аида перешла в Samana: не просимся в группы OBG, а предлагаем свою группу Samana
+        if lang == "ru":
+            return (f"Привет{', ' + name if name else ''}, как дела? Это Аида. Я перешла из OBG в Samana. "
+                    f"Давай сделаю группу Samana - {t['agency']} и буду присылать туда наличие и условия? "
+                    f"{'Мой новый номер ' + num + '.' if num else ''}".strip())
+        return (f"Hi{' ' + name if name else ''}, how are you? This is Aida. I have moved from OBG to Samana. "
+                f"Shall I create a group Samana - {t['agency']} and share availability and offers there? "
+                f"{'My new number is ' + num + '.' if num else ''}".strip())
     if lang == "ru":
         return (f"Привет{', ' + name if name else ''}, как дела? Это Аида с OBG. У меня старый WhatsApp забанили, "
                 f"и я выпала из всех групп. Поэтому могу попросить тебя добавить мой новый номер{' ' + num if num else ''} "
@@ -582,7 +619,8 @@ def _fmt_phone(ph: str) -> str:
 def card(t: dict) -> tuple[str, list]:
     p = person(t["phone"])
     role = "админ группы" if p.get("role") == "admin" else "агент"
-    head = (f"👥 <b>{tg.esc(t['agency'])}</b> — вернуть в группы\n"
+    what = "группа Samana" if samana() else "вернуть в группы"
+    head = (f"👥 <b>{tg.esc(t['agency'])}</b> — {what}\n"
             f"Кому: <b>{tg.esc(p.get('name') or '')}</b> ({role})\n"
             f"📞 Позвонить: {tg.esc(_fmt_phone(t['phone']))}  ← нажми на номер\n"
             f"<i>Почему он: {tg.esc(t.get('reason') or '')}</i>\n\n"

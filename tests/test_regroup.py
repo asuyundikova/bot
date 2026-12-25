@@ -260,3 +260,23 @@ def test_could_not_return_with_reason(env, tmp_cfg, tmp_path):
     regroup.update(key, status="sent", sent_at="2026-12-01 10:05")
     _, buttons = regroup.card(regroup.get(key))
     assert [b["text"] for r in buttons for b in r] == ["🚫 Не получилось вернуть"]  # и после отправки тоже
+
+
+def test_switch_to_samana(env, tmp_cfg, tmp_path):
+    load(tmp_path, "my_groups", "directory")
+    regroup.set_settings(active=True, new_phone="971500000099")
+    first = regroup.tick(datetime(2026, 12, 1, 10, 0, tzinfo=DXB))
+    assert "Aida from OBG" in regroup.get(first)["text"] or "Аида с OBG" in regroup.get(first)["text"]
+    other = [k for k in ("thrive state", "allsopp allsopp") if k != first][0]
+    regroup.update(other, status="joined", reason="уже в группе")
+    r = regroup.switch_to_samana()
+    assert r == {"returned": 1, "rewritten": 1}
+    text = regroup.get(first)["text"]
+    assert "перешла из OBG в Samana" in text or "moved from OBG to Samana" in text
+    assert "Samana - " in text and "группу OBG" not in text and "group OBG" not in text
+    back = regroup.get(other)
+    assert back["status"] == "todo" and back["reason"].startswith("тёплый")
+    regroup.set_joined_groups(["Thrive Agents OG", "A&A Off-Plan"], "")   # группы OBG больше не снимают с очереди
+    assert regroup.get(other)["status"] == "todo"
+    assert regroup.tick(datetime(2026, 12, 1, 12, 0, tzinfo=DXB)) == other
+    assert "группа Samana" in regroup.card(regroup.get(other))[0]
