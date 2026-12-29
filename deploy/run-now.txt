@@ -14,3 +14,4 @@
 2026-12-25-coach-start2 coach_start report
 2026-12-29-groups-admins groups_admins report
 2026-12-29-regroup-obg regroup_obg report
+2026-12-29-groups-admins2 groups_admins report
