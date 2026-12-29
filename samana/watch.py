@@ -18,6 +18,10 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+try:                      # OBG availability drafts for the agencies' OBG groups (see obg_avail.py)
+    import obg_avail
+except Exception:         # the watcher must keep running even if that module breaks
+    obg_avail = None
 CHAT = -1005689242193        # SAMANA Projects | Aida (t.me/samanadeveloper)
 REPORT_TO = 6127058273       # Aida's Telegram user id
 
@@ -104,7 +108,7 @@ def main() -> None:
         if not tok:
             time.sleep(300)
             continue
-        params = {"timeout": 50, "allowed_updates": ["message"]}
+        params = {"timeout": 50, "allowed_updates": ["message", "my_chat_member", "callback_query"]}
         if offset is not None:
             params["offset"] = offset
         r = api(tok, "getUpdates", http_timeout=70, **params)
@@ -114,11 +118,28 @@ def main() -> None:
             continue
         for u in r.get("result", []):
             offset = u["update_id"] + 1
+            if obg_avail:
+                try:     # remember which groups the bot is in; handle the "Publish" button under the OBG draft
+                    if u.get("message"):
+                        obg_avail.remember_chat(u["message"].get("chat") or {})
+                    mc = u.get("my_chat_member")
+                    if mc:
+                        obg_avail.remember_chat(mc.get("chat") or {},
+                                                (mc.get("new_chat_member") or {}).get("status") not in ("left", "kicked"))
+                    if u.get("callback_query"):
+                        obg_avail.callback(api, tok, u["callback_query"], REPORT_TO, skip=(CHAT,))
+                except Exception:
+                    pass
             if u.get("message"):
                 try:
                     handle(tok, u["message"])
                 except Exception:
                     pass
+        if obg_avail:
+            try:
+                obg_avail.tick(api, tok, REPORT_TO, skip=(CHAT,))
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":
