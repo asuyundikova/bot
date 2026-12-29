@@ -61,10 +61,10 @@ def is_video(m: dict) -> bool:
 
 
 def handle_dm(tok: str, m: dict) -> None:
-    if m.get("document") and not is_video(m):
+    if (m.get("document") and not is_video(m)) or m.get("photo"):
         # every file is pinned = "waiting for the cloud job"; the job takes pins one by one and unpins them
         api(tok, "pinChatMessage", http_timeout=30, chat_id=REPORT_TO, message_id=m["message_id"], disable_notification=True)
-        name = (m["document"].get("file_name") or "").lower()
+        name = ((m.get("document") or {}).get("file_name") or "").lower()
         if is_pdf(m) and any(w in name for w in ("inventory", "availability", "availabilty", "stock")):
             text = "📥 Got the availability file. It will be posted to the group shortly."
         else:
