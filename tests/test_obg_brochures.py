@@ -20,6 +20,7 @@ def test_encrypted_brochure_goes_to_its_topic_once(tmp_cfg, tmp_path, monkeypatc
     monkeypatch.setattr(ob, "MANIFEST", man)
     monkeypatch.setattr(ob, "TOPICS", tmp_path / "t.json")
     monkeypatch.setattr(ob, "STATE", tmp_path / "s.json")
+    monkeypatch.setattr(ob, "LAST", tmp_path / "l.json")
     (tmp_path / "t.json").write_text(json.dumps({"chat_id": -100, "topics": {"alpha": 11, "beta": 12}}))
     posted = []
 

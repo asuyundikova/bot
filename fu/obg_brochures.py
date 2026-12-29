@@ -20,6 +20,7 @@ from .config import CFG, ROOT
 MANIFEST = ROOT / "deploy" / "obg_brochures.json"
 TOPICS = CFG.data_dir / "obg_topics.json"
 STATE = CFG.data_dir / "obg_brochures.json"
+LAST = CFG.data_dir / "obg_brochures_last.json"
 DRIVE = "https://drive.usercontent.google.com/download?id={id}&export=download&confirm=t"
 
 
@@ -101,4 +102,5 @@ def run(download=_download, post=None, pause: float = 4) -> dict:
             time.sleep(pause)
         except Exception as ex:
             out["failed"][slug] = str(ex)[:120] or type(ex).__name__
+    LAST.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")     # для отчёта о состоянии
     return out
