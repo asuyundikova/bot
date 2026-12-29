@@ -211,6 +211,29 @@ def _obg_drop_latest():
     return f"OBG drop latest: deleted {r['deleted']}, failed {r['failed']}"
 
 
+def _card_phone():
+    """Номер Аиды в тексте карточек «вернуться в группы»: из .env (FU_CARD_PHONE, приходит зашифрованным)."""
+    import os
+
+    from . import db, regroup, tg
+    from .config import ROOT
+    num = ""
+    for line in (ROOT / ".env").read_text(encoding="utf-8").splitlines() if (ROOT / ".env").exists() else []:
+        if line.startswith("FU_CARD_PHONE="):
+            num = line.split("=", 1)[1].strip()
+    num = num or os.environ.get("FU_CARD_PHONE", "")
+    if not num:
+        return "Номер для карточек: настройка не пришла"
+    regroup.set_settings(new_phone=num)
+    with db.conn() as c:
+        cards = [r["agency_key"] for r in c.execute("SELECT agency_key FROM rg_targets WHERE status='card'")]
+    for k in cards:
+        regroup.update(k, text=regroup.write_text(regroup.get(k)))
+    tg.send(f"📱 В карточках групп агентств теперь твой номер {regroup.new_phone()} — «добавьте мой новый номер …». "
+            f"Обновила текст в уже присланных карточках: {len(cards)}. Пишешь по-прежнему с рабочего номера.")
+    return f"Номер для карточек обновлён, карточек переписано: {len(cards)}"
+
+
 def _muse_next():
     from . import muse
     why = muse.next_regroup()
@@ -283,6 +306,7 @@ JOBS = {
     "obg_media": ("Фото, видео и планировки OBG -> темы группы", _obg_media, lambda: True),
     "obg_restyle": ("Группа OBG: темы в стиле Аиды, пустые старые удалить", _obg_restyle, lambda: True),
     "obg_drop_latest": ("Группа OBG: удалить тему Latest Availabilities", _obg_drop_latest, lambda: True),
+    "card_phone": ("Номер Аиды в тексте карточек групп", _card_phone, lambda: True),
     "muse_next": ("Следующее задание для Muse (карточкой)", _muse_next, lambda: True),
     "groups_admins": ("Список моих групп с админами", _groups_admins, lambda: True),
     "groups_list": ("Список моих групп файлом", _groups_list, lambda: True),

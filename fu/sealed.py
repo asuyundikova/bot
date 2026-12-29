@@ -14,6 +14,7 @@ from .config import ROOT
 
 ALLOWED = {"FU_TG_LEADS_TOKEN": re.compile(r"\d{8,11}:[A-Za-z0-9_-]{35}"),
            "FU_WA_PHONE": re.compile(r"\d{8,15}"), "FU_WA_PHONE2": re.compile(r"\d{8,15}"),
+           "FU_CARD_PHONE": re.compile(r"\d{8,15}"),      # номер Аиды для текста просьбы в карточках групп
            "FU_SAMANA_BOT_TOKEN": re.compile(r"\d{8,11}:[A-Za-z0-9_-]{35}")}
 KEY = ROOT / "secrets" / "inbox_key.pem"
 SEALED = ROOT / "deploy" / "sealed.txt"
