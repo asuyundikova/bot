@@ -203,6 +203,16 @@ def _regroup_obg():
     return f"Группы: режим OBG, снято как «уже в группе» {r['skipped']}, карточек переписано {r['rewritten']}"
 
 
+def _obg_brochures():
+    from . import obg_brochures, tg
+    r = obg_brochures.run()
+    bad = r["failed"]
+    tg.send(f"📎 Брошюры OBG разложены по темам: {r['sent']}" + (f", уже были: {r['skipped']}" if r["skipped"] else "")
+            + (f". Не получилось ({len(bad)}): " + "; ".join(f"{k} — {v}" for k, v in list(bad.items())[:8]) if bad else "."))
+    return f"Брошюры OBG: отправлено {r['sent']}, пропущено {r['skipped']}, ошибок {len(bad)}" + (
+        " (" + "; ".join(f"{k}: {v}" for k, v in list(bad.items())[:6]) + ")" if bad else "")
+
+
 def _contacts_sheet():
     from . import callsheet
     src = callsheet.latest_vcf()
@@ -230,6 +240,7 @@ def _agencies_mark():
 
 JOBS = {
     "agencies_mark": ("Список агентств: пересчитать отметки групп", _agencies_mark, lambda: True),
+    "obg_brochures": ("Брошюры OBG в темы группы", _obg_brochures, lambda: True),
     "regroup_obg": ("Группы агентств: режим OBG (только где меня нет)", _regroup_obg, lambda: True),
     "regroup_samana": ("Группы агентств: режим Samana", _regroup_samana, lambda: True),
     "groups_admins": ("Список моих групп с админами", _groups_admins, lambda: True),
