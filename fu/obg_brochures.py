@@ -88,7 +88,8 @@ def run(download=_download, post=None, pause: float = 4) -> dict:
             out["failed"][slug] = "нет темы"
             continue
         try:
-            pdf = decrypt(download(it["file_id"]), it["key"])
+            blob = b"".join(download(i) for i in (it.get("parts") or [it["file_id"]]))   # Диск принимает части до 7 МБ
+            pdf = decrypt(blob, it["key"])
             if hashlib.sha256(pdf).hexdigest() != it["sha256"] or not pdf.startswith(b"%PDF"):
                 raise ValueError("файл повреждён")
             r = post(threads[slug], it["name"], pdf, it.get("caption", "Brochure"))

@@ -18,6 +18,7 @@ def make(tmp_path, monkeypatch, admin=True):
     monkeypatch.setattr(ot, "STATE", tmp_path / "t.json")
     monkeypatch.setattr(ot.time, "sleep", lambda s: None)
     monkeypatch.setattr(ot, "KEEP", {"alpha", "beta"})
+    monkeypatch.setattr(ot, "COLLECTIONS", [])
     monkeypatch.setattr(ot, "slugs", lambda: ["beta", "alpha"])
     monkeypatch.setattr(ot, "_get", lambda path: PAGE % (("Sold Out", "beta") if "beta" in path else ("Selling", "alpha")))
     calls, state = [], {"admin": admin, "n": 10}
@@ -78,3 +79,18 @@ def test_old_projects_are_removed(tmp_path, monkeypatch):
     deleted = [p["message_thread_id"] for m, p in calls if m == "deleteForumTopic"]
     assert len(deleted) == 1 and "beta" not in ot._load()["topics"] and "alpha" in ot._load()["topics"]
     assert any(m == "sendMessage" and "старых проектов — 1" in p["text"] for m, p in calls)
+
+
+def test_old_projects_go_into_shared_topics(tmp_path, monkeypatch):
+    api, calls, _ = make(tmp_path, monkeypatch)
+    monkeypatch.setattr(ot, "KEEP", {"alpha"})
+    monkeypatch.setattr(ot, "slugs", lambda: ["alpha"])
+    monkeypatch.setattr(ot, "COLLECTIONS", [("sold", "Sold Out Projects", ["beta"])])
+    steps = []
+    while (r := ot.tick(api, "t", ME, now=1000.0)):
+        steps.append(r)
+    assert steps == ["avail", "topic", "collection", "card", "done"]
+    st = ot._load()
+    assert list(st["topics"]) == ["alpha"] and st["posted"] == {"beta": "sold"}
+    beta = [p for m, p in calls if m == "sendPhoto" and "beta" in p["photo"]]
+    assert beta and beta[0]["message_thread_id"] == st["collections"]["sold"]

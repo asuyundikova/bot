@@ -23,6 +23,15 @@ FACTS = ["Price from", "Unit mix", "Handover", "Payment plan", "Status", "Develo
 KEEP = {"241-waterside", "arthouse-residences", "golf-grove", "il-vento", "jw-marriott-residences",
         "nasim-al-bahr-residences-the-luxury-coll", "native-haus", "the-lx", "uno-luxe-almarjanisland",
         "w-hotel-and-residences-al-marjan-island", "doubletree-by-hilton-west-5-residences"}
+# The other projects do not get a topic of their own; like in the SAMANA group they go into shared topics.
+COLLECTIONS = [
+    ("ready", "✅ Ready Projects", ["cresswell-residences", "maya-v", "minati-homes-1", "nadine-residences-1-2",
+                                    "prive-residence", "skyhills-2", "skyhills-3", "stella-maris", "trafford-residences",
+                                    "vyb", "zazen-gardens", "zazen-ivy"]),
+    ("sold", "🔒 Sold Out Projects", ["ola-residences", "palazzo-tissoli", "the-hub-residences"]),
+    ("more", "🗂 More OBG Projects", ["aeternitas-tower", "at-85-residences", "divine-island-wyndham-residence-al-marja",
+                                     "one-residence"]),
+]
 PAUSE = 4            # seconds between Telegram posts in the group
 RETRY = 3600         # seconds before asking Telegram again when the bot has no rights yet
 
@@ -147,6 +156,9 @@ def tick(api, tok: str, report_to: int, now: float | None = None) -> str | None:
         if st.get("removed"):
             api(tok, "sendMessage", http_timeout=30, chat_id=report_to,
                 text=f"🧹 Группа OBG: убрала темы старых проектов — {len(st['removed'])}. Остались только проекты с наличием.")
+    if st.get("chat_id") and st.get("scheme") != 2:                   # 29.12.2026: shared topics for old projects
+        st["scheme"], st["done"] = 2, False
+        _save(st)
     if st.get("done") or now < st.get("wait_until", 0):
         return None
 
@@ -218,10 +230,44 @@ def tick(api, tok: str, report_to: int, now: float | None = None) -> str | None:
         _save(st)
         time.sleep(PAUSE)
         return "topic"
+    posted = st.setdefault("posted", {})
+    for key, title, members in COLLECTIONS:
+        todo = [x for x in members if x not in posted]
+        if not todo:
+            continue
+        threads = st.setdefault("collections", {})
+        if key not in threads:
+            r = api(tok, "createForumTopic", http_timeout=30, chat_id=st["chat_id"], name=title)
+            if not r.get("ok"):
+                st["wait_until"] = now + RETRY
+                _save(st)
+                return "wait"
+            threads[key] = r["result"]["message_thread_id"]
+            _save(st)
+            time.sleep(PAUSE)
+            return "collection"
+        slug = todo[0]
+        try:
+            p = parse(slug, _get(f"/projects/{slug}"))
+            sent = {"ok": False}
+            if p["cover"]:
+                sent = api(tok, "sendPhoto", http_timeout=60, chat_id=st["chat_id"], message_thread_id=threads[key],
+                           photo=SITE + p["cover"], caption=card(p), parse_mode="HTML")
+            if not sent.get("ok"):
+                sent = api(tok, "sendMessage", http_timeout=30, chat_id=st["chat_id"], message_thread_id=threads[key],
+                           text=card(p), parse_mode="HTML", disable_web_page_preview=True)
+            posted[slug] = key if sent.get("ok") else "failed"
+        except Exception as ex:
+            posted[slug] = "failed"
+            st.setdefault("failed", {})[slug] = str(ex)[:120]
+        _save(st)
+        time.sleep(PAUSE)
+        return "card"
     st["done"] = True
     _save(st)
     bad = st.get("failed") or {}
-    tell(f"✅ Группа OBG готова: тем по проектам — {len(st['topics'])}, плюс тема Availability."
+    tell(f"✅ Группа OBG готова: тем по проектам с наличием — {len(st['topics'])}, плюс Availability, Ready Projects, "
+         f"Sold Out Projects и More OBG Projects (в них карточек: {len(posted)})."
          + (f" Не получилось: {', '.join(bad)[:300]}." if bad else "")
          + " Посмотри группу и добавляй брокеров.")
     return "done"
