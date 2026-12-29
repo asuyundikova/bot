@@ -45,7 +45,7 @@ SCHEMA = {
                                                     "mail_settings", "mail_test", "mail_unsub", "mail_status",
                                                     "agency_show", "agencies_export", "agencies_status", "agencies_import",
                                                     "coach_start", "coach_pause", "coach_lesson", "coach_roleplay",
-                                                    "coach_log", "coach_report", "samana_notes", "contacts_sheet", "groups_list", "groups_admins", "wa_message"]},
+                                                    "coach_log", "coach_report", "samana_notes", "contacts_sheet", "groups_list", "groups_admins", "wa_message", "daily_post"]},
                 "count": {"type": "integer", "description": "coach_log: сколько"},
                 "what": {"type": "string", "enum": ["meetings", "agent_touches", "followups", "posts"],
                          "description": "coach_log: что считать"},
@@ -125,6 +125,7 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
   Ящик подключается сообщением боту «почта адрес пароль» — его обрабатывает код, ты пароль не видишь и не спрашиваешь.
 - remind (title, when, text = что сказать при возврате) — «напомни мне вернуться к этому»: в боте придёт
   сообщение с кнопкой «↩️ Вернуться к этому».
+- daily_post — «дай пост на сегодня / ещё один пост для групп»: бот пришлёт готовый текст EN+RU (сам не публикует).
 - wa_message (phone или client_name, text) — «напиши/отправь такому-то в WhatsApp: …». Ты только готовишь карточку:
   text — ровно то, что продиктовала Аида (исправь опечатки распознавания, смысл не меняй; если просит «составь» —
   составь коротко, на языке клиента). Отправка — её двумя кнопками. Один человек за раз: на просьбу «разошли всем /
@@ -254,6 +255,10 @@ def apply(actions: list[dict]) -> None:
             if phone:
                 tg.send(f"🧠 Разбираю {tg.esc(a.get('client_name') or phone)}…")
                 copilot.run_and_post(phone, "reply", a.get("text", ""))
+        elif t == "daily_post":
+            from . import daily_post
+            tg.send("📣 Пишу пост дня…")
+            daily_post.make()
         elif t == "wa_message":
             why = copilot.manual(a.get("text", ""), a.get("phone", ""), a.get("client_name", ""))
             if why:

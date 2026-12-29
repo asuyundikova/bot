@@ -770,6 +770,8 @@ def wa_loop():
             mailout.tick()
             from . import coach
             coach.tick()
+            from . import daily_post
+            daily_post.tick()
         except Exception:
             log.error("wa ingest: %s", traceback.format_exc())
         time.sleep(20)
