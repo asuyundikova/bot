@@ -292,3 +292,12 @@ def test_export_groups(env, tmp_cfg, tmp_path):
     assert n == len(rows) - 1 >= 2 and rows[0][1] == "Группа"
     assert {r[3] for r in rows[1:]} == {"да", "нет"}
     assert not any("971" in str(x) for r in rows for x in r)  # телефонов в списке нет
+
+
+def test_export_groups_with_admins(env, tmp_cfg, tmp_path):
+    import openpyxl
+    load(tmp_path, "my_groups", "directory")
+    out, n, k = regroup.export_groups(admins=True)
+    rows = list(openpyxl.load_workbook(out).active.iter_rows(values_only=True))
+    assert rows[0][6:8] == ("Админ 1 — имя", "Админ 1 — номер") and n == len(rows) - 1
+    assert 1 <= k <= n and any(str(r[7] or "").startswith("+") for r in rows[1:])

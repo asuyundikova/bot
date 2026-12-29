@@ -183,6 +183,17 @@ def _groups_list():
     return f"Список групп отправлен: {n}"
 
 
+def _groups_admins():
+    from . import regroup, tg
+    out, n, k = regroup.export_groups(admins=True)
+    if not n:
+        tg.send("Списка групп у меня нет — пришли Excel или фото со списком групп ещё раз.")
+        return "Список групп с админами: пусто"
+    tg.send_file(out, f"👥 Твои группы OBG с админами: групп {n}, админ известен у {k}. По остальным {n - k} "
+                      "админа в моих данных нет — колонки пустые.")
+    return f"Список групп с админами отправлен: {n}, с админом {k}"
+
+
 def _contacts_sheet():
     from . import callsheet
     src = callsheet.latest_vcf()
@@ -211,6 +222,7 @@ def _agencies_mark():
 JOBS = {
     "agencies_mark": ("Список агентств: пересчитать отметки групп", _agencies_mark, lambda: True),
     "regroup_samana": ("Группы агентств: режим Samana", _regroup_samana, lambda: True),
+    "groups_admins": ("Список моих групп с админами", _groups_admins, lambda: True),
     "groups_list": ("Список моих групп файлом", _groups_list, lambda: True),
     "contacts_sheet": ("Таблица контактов для обзвона", _contacts_sheet, lambda: True),
     "coach_start": ("Обучение: запустить", _coach_start, lambda: True),

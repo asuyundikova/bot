@@ -45,7 +45,7 @@ SCHEMA = {
                                                     "mail_settings", "mail_test", "mail_unsub", "mail_status",
                                                     "agency_show", "agencies_export", "agencies_status", "agencies_import",
                                                     "coach_start", "coach_pause", "coach_lesson", "coach_roleplay",
-                                                    "coach_log", "coach_report", "samana_notes", "contacts_sheet", "groups_list"]},
+                                                    "coach_log", "coach_report", "samana_notes", "contacts_sheet", "groups_list", "groups_admins"]},
                 "count": {"type": "integer", "description": "coach_log: сколько"},
                 "what": {"type": "string", "enum": ["meetings", "agent_touches", "followups", "posts"],
                          "description": "coach_log: что считать"},
@@ -105,6 +105,7 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
   (period day/week) — «что я сделала сегодня / за неделю»; samana_notes (path = присланный файл) — конспект встречи
   или материал Samana для уроков (остаётся только на сервере).
 - groups_list — «пришли список моих групп», «все мои группы OBG файлом»: Excel с названиями групп и статусом.
+- groups_admins — «список групп с админами», «группы с номерами администраторов»: тот же Excel + имена и номера админов.
 - contacts_sheet (path = присланный .vcf, пусто — последний присланный) — «сделай таблицу из моих контактов»,
   «контакты в эксель для обзвона»: Excel со всеми контактами телефонной книги и колонками для отметок о звонках.
   Если Аида прислала .vcf без пояснений — спроси: таблица для обзвона или контакты агентов для групп.
@@ -348,6 +349,9 @@ def apply(actions: list[dict]) -> None:
                             f"{r['files']}). Цифры из него в уроках будут с пометкой «на слух».")
                 except Exception as e:
                     tg.send(f"Конспект не загрузился: {tg.esc(str(e)[:200])}")
+        elif t == "groups_admins":
+            from . import jobs
+            jobs._groups_admins()
         elif t == "groups_list":
             from . import jobs
             jobs._groups_list()

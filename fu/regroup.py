@@ -494,8 +494,9 @@ STATUS_RU = {"todo": "в очереди", "card": "карточка у тебя 
              "failed": "не получилось", "failing": "карточка у тебя в чате"}
 
 
-def export_groups():
-    """Excel: все группы Аиды из её списка (только названия и статус, без телефонов)."""
+def export_groups(admins: bool = False):
+    """Excel: все группы Аиды из её списка — названия и статус; с admins=True ещё имена и номера
+    админов группы по каждому агентству (до трёх). Файл с номерами уходит только Аиде в Telegram."""
     import openpyxl
     from openpyxl.styles import Font
     _ensure()
@@ -504,20 +505,40 @@ def export_groups():
         rows = [dict(r) for r in c.execute(
             "SELECT g.group_name, g.agency, g.agency_key, t.status, t.note FROM rg_groups g "
             "LEFT JOIN rg_targets t ON t.agency_key=g.agency_key ORDER BY lower(g.agency), lower(g.group_name)")]
+    by_agency: dict[str, list] = {}
+    if admins:
+        with db.conn() as c:
+            for p in c.execute("SELECT agency_key, name, phone FROM rg_people WHERE role='admin' AND agency_key!='' "
+                               "ORDER BY warmth DESC, name"):
+                by_agency.setdefault(p["agency_key"], []).append((p["name"] or "", "+" + p["phone"]))
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Мои группы"
-    ws.append(["№", "Группа", "Агентство", "Я сейчас в группе", "Что с ней", "Причина, если не получилось"])
+    head = ["№", "Группа", "Агентство", "Я сейчас в группе", "Что с ней", "Причина, если не получилось"]
+    if admins:
+        head += [f"Админ {i} — {x}" for i in (1, 2, 3) for x in ("имя", "номер")]
+    ws.append(head)
     for c_ in ws[1]:
         c_.font = Font(bold=True)
+    with_admin = 0
     for i, r in enumerate(rows, 1):
         name = r["group_name"] or f"OBG - {r['agency']}"
         inside = bool(subjects) and match_joined(r["agency_key"], [r["group_name"]] if r["group_name"] else [], subjects)
-        ws.append([i, name, r["agency"], "да" if inside else "нет", STATUS_RU.get(r["status"] or "", ""), r["note"] or ""])
-    for col, w in zip("ABCDEF", (5, 44, 36, 18, 24, 34)):
+        row = [i, name, r["agency"], "да" if inside else "нет", STATUS_RU.get(r["status"] or "", ""), r["note"] or ""]
+        if admins:
+            ppl = by_agency.get(r["agency_key"], [])[:3]
+            with_admin += bool(ppl)
+            row += [x for p in ppl for x in p]
+        ws.append(row)
+    for col, w in zip("ABCDEFGHIJKL", (5, 44, 36, 18, 24, 34, 26, 18, 26, 18, 26, 18)):
         ws.column_dimensions[col].width = w
     ws.freeze_panes = "A2"
-    ws.auto_filter.ref = f"A1:F{len(rows) + 1}"
+    ws.auto_filter.ref = f"A1:{'L' if admins else 'F'}{len(rows) + 1}"
+    if admins:
+        out = CFG.data_dir / "files" / "my_groups_admins.xlsx"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        wb.save(out)
+        return out, len(rows), with_admin
     out = CFG.data_dir / "files" / "my_groups.xlsx"
     out.parent.mkdir(parents=True, exist_ok=True)
     wb.save(out)
