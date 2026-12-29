@@ -26,3 +26,4 @@
 2026-12-29-resend-files2 groups_list groups_admins contacts_sheet report
 2026-12-29-obg-restyle obg_restyle report
 2026-12-29-card-phone card_phone report
+2026-12-29-obg-drop-latest obg_drop_latest report
