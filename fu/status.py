@@ -107,6 +107,22 @@ def build() -> str:
             lines.append("- Обучение: " + (f"{'идёт' if cs.get('active') else 'на паузе'}, старт {cs.get('start')}, "
                                            f"неделя {coach.week()}, урок в {cs.get('morning', '08:15')}, последние события: "
                                            f"{cs.get('last')}" if cs.get("start") else "не запущено"))
+            try:        # группа OBG с темами (бот AIDA Groups): что уже сделано и чего ему не хватает
+                import json as _json
+                import subprocess as _sp
+                ot = CFG.data_dir / "obg_topics.json"
+                o = _json.loads(ot.read_text(encoding="utf-8")) if ot.exists() else None
+                svc = _sp.run(["systemctl", "is-active", "followup-samana.service"], capture_output=True, text=True).stdout.strip()
+                lines.append(f"- Группа OBG с темами: служба {svc}; " + ("бот ещё не начинал" if o is None else
+                             f"группа найдена: {'да' if o.get('chat_id') else 'нет'}, тем проектов: {len(o.get('topics') or {})}, "
+                             f"в очереди: {len(o.get('queue') or [])}, Availability: {'есть' if o.get('avail_thread') else 'нет'}, "
+                             f"готово: {'да' if o.get('done') else 'нет'}, чего не хватает: {o.get('told') or '—'}, "
+                             f"ошибки: {o.get('failed') or '—'}"))
+                gf = CFG.data_dir / "tg_groups.json"
+                if gf.exists():
+                    lines.append(f"- Telegram-группы, где состоит AIDA Groups: {len(_json.loads(gf.read_text(encoding='utf-8')))}")
+            except Exception as ex:
+                lines.append(f"- Группа OBG с темами: не прочиталось ({type(ex).__name__})")
             lines.append(f"- Группы WhatsApp, где состоит номер: {len(regroup.joined_groups())}; "
                          f"возврат в группы: {regroup.stats()} (joined = уже в группе)")
         except Exception as e:
