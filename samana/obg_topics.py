@@ -19,6 +19,10 @@ SITE = "https://www.obgconnect.ae"
 GROUP = "@onebrokergroup_projects"
 STATE = ROOT / "data" / "obg_topics.json"
 FACTS = ["Price from", "Unit mix", "Handover", "Payment plan", "Status", "Developer", "Community"]
+# Aida, 29.12.2026: only projects that have units on sale now; old (sold out) projects are not needed in the group.
+KEEP = {"241-waterside", "arthouse-residences", "golf-grove", "il-vento", "jw-marriott-residences",
+        "nasim-al-bahr-residences-the-luxury-coll", "native-haus", "the-lx", "uno-luxe-almarjanisland",
+        "w-hotel-and-residences-al-marjan-island", "doubletree-by-hilton-west-5-residences"}
 PAUSE = 4            # seconds between Telegram posts in the group
 RETRY = 3600         # seconds before asking Telegram again when the bot has no rights yet
 
@@ -124,6 +128,25 @@ def avail_target() -> tuple[int, int] | None:
 def tick(api, tok: str, report_to: int, now: float | None = None) -> str | None:
     now = now or time.time()
     st = _load()
+    if st.get("chat_id") and st.get("pruned") != sorted(KEEP):        # drop topics of projects that are not kept
+        st["queue"] = [x for x in st.get("queue") or [] if x in KEEP]
+        gone = [x for x in st.get("topics") or {} if x not in KEEP]
+        if gone:
+            slug = gone[0]
+            r = api(tok, "deleteForumTopic", http_timeout=30, chat_id=st["chat_id"], message_thread_id=st["topics"][slug])
+            if r.get("ok") or "not found" in str(r.get("description", "")).lower() or "TOPIC_ID_INVALID" in str(r.get("description", "")):
+                del st["topics"][slug]
+                st.setdefault("removed", []).append(slug)
+            else:
+                st["wait_until"] = now + 600
+            _save(st)
+            time.sleep(1)
+            return "prune"
+        st["pruned"] = sorted(KEEP)
+        _save(st)
+        if st.get("removed"):
+            api(tok, "sendMessage", http_timeout=30, chat_id=report_to,
+                text=f"🧹 Группа OBG: убрала темы старых проектов — {len(st['removed'])}. Остались только проекты с наличием.")
     if st.get("done") or now < st.get("wait_until", 0):
         return None
 
@@ -149,7 +172,7 @@ def tick(api, tok: str, report_to: int, now: float | None = None) -> str | None:
                 except Exception:
                     status = ""
                 return (status.lower() != "selling", slug)
-            st["queue"] = sorted(slugs(), key=order)
+            st["queue"] = sorted((x for x in slugs() if x in KEEP), key=order)
         except Exception as ex:
             st["wait_until"] = now + RETRY
             _save(st)

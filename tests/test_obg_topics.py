@@ -17,6 +17,7 @@ PAGE = """<html><head><title>Alpha Tower Marina by Dev | Price</title>
 def make(tmp_path, monkeypatch, admin=True):
     monkeypatch.setattr(ot, "STATE", tmp_path / "t.json")
     monkeypatch.setattr(ot.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ot, "KEEP", {"alpha", "beta"})
     monkeypatch.setattr(ot, "slugs", lambda: ["beta", "alpha"])
     monkeypatch.setattr(ot, "_get", lambda path: PAGE % (("Sold Out", "beta") if "beta" in path else ("Selling", "alpha")))
     calls, state = [], {"admin": admin, "n": 10}
@@ -65,3 +66,15 @@ def test_waits_for_rights(tmp_path, monkeypatch):
     assert not any(m == "createForumTopic" for m, _ in calls)
     state["admin"] = True
     assert ot.tick(api, "t", ME, now=9000.0) == "avail"
+
+
+def test_old_projects_are_removed(tmp_path, monkeypatch):
+    api, calls, _ = make(tmp_path, monkeypatch)
+    while ot.tick(api, "t", ME, now=1000.0):
+        pass
+    monkeypatch.setattr(ot, "KEEP", {"alpha"})                 # beta is an old project now
+    assert ot.tick(api, "t", ME, now=2000.0) == "prune"
+    assert ot.tick(api, "t", ME, now=2000.0) is None
+    deleted = [p["message_thread_id"] for m, p in calls if m == "deleteForumTopic"]
+    assert len(deleted) == 1 and "beta" not in ot._load()["topics"] and "alpha" in ot._load()["topics"]
+    assert any(m == "sendMessage" and "старых проектов — 1" in p["text"] for m, p in calls)
