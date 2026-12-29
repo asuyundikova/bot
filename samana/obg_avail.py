@@ -57,10 +57,20 @@ def remember_chat(chat: dict, member: bool = True) -> None:
     _save(GROUPS, g)
 
 
+def _projects_group() -> tuple[int, int] | None:
+    """The OBG projects group with topics: availability goes into its "Availability" topic."""
+    st = _load(ROOT / "data" / "obg_topics.json", {})
+    return (st["chat_id"], st["avail_thread"]) if st.get("chat_id") and st.get("avail_thread") else None
+
+
 def obg_groups(skip: tuple = ()) -> list[tuple[int, str]]:
     g = _load(GROUPS, {})
-    return sorted(((int(k), v.get("title", "")) for k, v in g.items()
-                   if int(k) not in skip and TITLE_RX.search(v.get("title", ""))), key=lambda x: x[1].lower())
+    out = {int(k): v.get("title", "") for k, v in g.items()
+           if int(k) not in skip and TITLE_RX.search(v.get("title", ""))}
+    pg = _projects_group()
+    if pg:
+        out[pg[0]] = g.get(str(pg[0]), {}).get("title") or "OBG Projects"
+    return sorted(out.items(), key=lambda x: x[1].lower())
 
 
 # ---------- availability ----------
@@ -203,9 +213,11 @@ def callback(api, tok: str, cq: dict, report_to: int, skip: tuple = ()) -> str |
         return "skip"
     body = text(pending, diff(st.get("published"), pending), st.get("published"))
     ok, bad = 0, []
+    pg = _projects_group()
     for cid, title in obg_groups(skip):
+        extra = {"message_thread_id": pg[1]} if pg and cid == pg[0] else {}
         r = api(tok, "sendMessage", http_timeout=30, chat_id=cid, text=body, parse_mode="HTML",
-                disable_web_page_preview=True)
+                disable_web_page_preview=True, **extra)
         if r.get("ok"):
             ok += 1
         else:

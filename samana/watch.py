@@ -22,6 +22,10 @@ try:                      # OBG availability drafts for the agencies' OBG groups
     import obg_avail
 except Exception:         # the watcher must keep running even if that module breaks
     obg_avail = None
+try:                      # OBG projects group with a topic per project (see obg_topics.py)
+    import obg_topics
+except Exception:
+    obg_topics = None
 CHAT = -1005689242193        # SAMANA Projects | Aida (t.me/samanadeveloper)
 REPORT_TO = 6127058273       # Aida's Telegram user id
 
@@ -138,6 +142,11 @@ def main() -> None:
         if obg_avail:
             try:
                 obg_avail.tick(api, tok, REPORT_TO, skip=(CHAT,))
+            except Exception:
+                pass
+        if obg_topics:
+            try:
+                obg_topics.tick(api, tok, REPORT_TO)
             except Exception:
                 pass
 
