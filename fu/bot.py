@@ -658,6 +658,16 @@ def on_callback(cq):
             regroup.update(key, status="removed")
         elif action == "next":
             run_bg("Ищу другого человека в агентстве", lambda: regroup.next_person(key), lambda _r: None)
+    elif kind == "mu":
+        from . import muse
+        msg = cq["message"]
+        body = msg.get("text", "")
+        if action == "send":
+            why = muse.send(ident)
+            tg.edit(msg["message_id"], tg.esc(body) + ("\n\n✋ Не отправила: " + tg.esc(why) if why else
+                                                       "\n\n✅ Отправлено Muse на твой WhatsApp"))
+        else:
+            tg.edit(msg["message_id"], tg.esc(body) + "\n\n✖️ Отменено")
     elif kind == "x":
         from . import copilot
         d = copilot.get(int(ident))

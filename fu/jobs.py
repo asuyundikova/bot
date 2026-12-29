@@ -183,6 +183,15 @@ def _groups_list():
     return f"Список групп отправлен: {n}"
 
 
+def _muse_next():
+    from . import muse
+    why = muse.next_regroup()
+    if why:
+        from . import tg
+        tg.send("✋ Первое задание для Muse не подготовила: " + tg.esc(why))
+    return f"Задание для Muse: {why or 'карточка отправлена Аиде'}"
+
+
 def _groups_admins():
     from . import regroup, tg
     out, n, k = regroup.export_groups(admins=True)
@@ -243,6 +252,7 @@ JOBS = {
     "obg_brochures": ("Брошюры OBG в темы группы", _obg_brochures, lambda: True),
     "regroup_obg": ("Группы агентств: режим OBG (только где меня нет)", _regroup_obg, lambda: True),
     "regroup_samana": ("Группы агентств: режим Samana", _regroup_samana, lambda: True),
+    "muse_next": ("Следующее задание для Muse (карточкой)", _muse_next, lambda: True),
     "groups_admins": ("Список моих групп с админами", _groups_admins, lambda: True),
     "groups_list": ("Список моих групп файлом", _groups_list, lambda: True),
     "contacts_sheet": ("Таблица контактов для обзвона", _contacts_sheet, lambda: True),
