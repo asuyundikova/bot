@@ -4,7 +4,8 @@ Runs nonstop on the VPS (followup-samana.service):
   - deletes "X joined / X added Y / X left" service messages in the group right away;
   - sends Aida a Telegram DM as soon as someone leaves;
   - bans members who left by themselves (Aida asked: never re-add people who left);
-  - availability PDF Aida sends the bot -> pinned in her chat (the cloud job publishes the pinned PDF);
+  - files Aida sends the bot -> pinned in her chat; availability PDFs get published, other files (e.g. REIDIN reports)
+    are only collected for drafts;
   - videos Aida sends the bot -> short acknowledgement (the cloud session copies them into the group).
 Standard library only. Token: FU_SAMANA_BOT_TOKEN in .env (delivered sealed, see fu/sealed.py).
 Until the token is there the service just waits, so it never crash-loops."""
@@ -60,10 +61,16 @@ def is_video(m: dict) -> bool:
 
 
 def handle_dm(tok: str, m: dict) -> None:
-    if is_pdf(m):
+    if m.get("document") and not is_video(m):
+        # every file is pinned = "waiting for the cloud job"; the job takes pins one by one and unpins them
         api(tok, "pinChatMessage", http_timeout=30, chat_id=REPORT_TO, message_id=m["message_id"], disable_notification=True)
-        api(tok, "sendMessage", http_timeout=30, chat_id=REPORT_TO, reply_to_message_id=m["message_id"],
-            text="📥 Got the availability file. It will be posted to the group shortly.")
+        name = (m["document"].get("file_name") or "").lower()
+        if is_pdf(m) and any(w in name for w in ("inventory", "availability", "availabilty", "stock")):
+            text = "📥 Got the availability file. It will be posted to the group shortly."
+        else:
+            text = ("📄 Got the file. It is not an availability list, so nothing goes to the group. "
+                    "Claude will prepare a draft from it and show it to you first.")
+        api(tok, "sendMessage", http_timeout=30, chat_id=REPORT_TO, reply_to_message_id=m["message_id"], text=text)
     elif is_video(m):
         api(tok, "sendMessage", http_timeout=30, chat_id=REPORT_TO, reply_to_message_id=m["message_id"],
             text=f"🎬 Got the video (#{m['message_id']}). Tell Claude which topic it is for, and it will be added to the group.")
