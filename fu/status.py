@@ -130,6 +130,9 @@ def build() -> str:
                 bf, bl = CFG.data_dir / "obg_brochures.json", CFG.data_dir / "obg_brochures_last.json"
                 lines.append(f"- Брошюры OBG в темах: {len(_json.loads(bf.read_text(encoding='utf-8'))) if bf.exists() else 0}; "
                              f"последний запуск: {bl.read_text(encoding='utf-8')[:600] if bl.exists() else 'не было'}")
+                mf, ml = CFG.data_dir / "obg_media.json", CFG.data_dir / "obg_media_last.json"
+                lines.append(f"- Фото/видео/планировки OBG в темах: {len(_json.loads(mf.read_text(encoding='utf-8'))) if mf.exists() else 0}; "
+                             f"последний запуск: {ml.read_text(encoding='utf-8')[:900] if ml.exists() else 'не было'}")
                 gf = CFG.data_dir / "tg_groups.json"
                 if gf.exists():
                     lines.append(f"- Telegram-группы, где состоит AIDA Groups: {len(_json.loads(gf.read_text(encoding='utf-8')))}")

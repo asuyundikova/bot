@@ -183,6 +183,15 @@ def _groups_list():
     return f"Список групп отправлен: {n}"
 
 
+def _obg_media():
+    from . import obg_media, tg
+    r = obg_media.run()
+    bad = "; ".join(f"{k.split(':')[0]} ({v})" for k, v in list(r["failed"].items())[:8])
+    tg.send(f"🖼 Группа OBG: фото, видео и планировки разложены по темам — {r['sent']}"
+            + (f", уже были — {r['skipped']}" if r["skipped"] else "") + (f"\n⚠️ Не получилось: {tg.esc(bad)}" if bad else ""))
+    return f"OBG media: {r['sent']} sent, {len(r['failed'])} failed"
+
+
 def _muse_next():
     from . import muse
     why = muse.next_regroup()
@@ -252,6 +261,7 @@ JOBS = {
     "obg_brochures": ("Брошюры OBG в темы группы", _obg_brochures, lambda: True),
     "regroup_obg": ("Группы агентств: режим OBG (только где меня нет)", _regroup_obg, lambda: True),
     "regroup_samana": ("Группы агентств: режим Samana", _regroup_samana, lambda: True),
+    "obg_media": ("Фото, видео и планировки OBG -> темы группы", _obg_media, lambda: True),
     "muse_next": ("Следующее задание для Muse (карточкой)", _muse_next, lambda: True),
     "groups_admins": ("Список моих групп с админами", _groups_admins, lambda: True),
     "groups_list": ("Список моих групп файлом", _groups_list, lambda: True),
