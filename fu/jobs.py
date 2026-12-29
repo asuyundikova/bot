@@ -202,6 +202,15 @@ def _obg_restyle():
     return f"OBG restyle: renamed {r['renamed']}, deleted {len(r['deleted'])}, kept {len(r['kept'])}, failed {len(r['failed'])}"
 
 
+def _obg_drop_latest():
+    from . import obg_restyle, tg
+    r = obg_restyle.run(only_delete=["Latest Availabilities"])
+    bad = "; ".join(f"{k} ({v})" for k, v in list(r["failed"].items())[:4])
+    tg.send("🧹 Группа OBG: тема «Latest Availabilities» удалена." if r["deleted"] else
+            f"⚠️ Группа OBG: тему «Latest Availabilities» удалить не получилось: {tg.esc(bad)}")
+    return f"OBG drop latest: deleted {r['deleted']}, failed {r['failed']}"
+
+
 def _muse_next():
     from . import muse
     why = muse.next_regroup()
@@ -273,6 +282,7 @@ JOBS = {
     "regroup_samana": ("Группы агентств: режим Samana", _regroup_samana, lambda: True),
     "obg_media": ("Фото, видео и планировки OBG -> темы группы", _obg_media, lambda: True),
     "obg_restyle": ("Группа OBG: темы в стиле Аиды, пустые старые удалить", _obg_restyle, lambda: True),
+    "obg_drop_latest": ("Группа OBG: удалить тему Latest Availabilities", _obg_drop_latest, lambda: True),
     "muse_next": ("Следующее задание для Muse (карточкой)", _muse_next, lambda: True),
     "groups_admins": ("Список моих групп с админами", _groups_admins, lambda: True),
     "groups_list": ("Список моих групп файлом", _groups_list, lambda: True),

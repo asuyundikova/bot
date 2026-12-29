@@ -43,3 +43,8 @@ def test_run(tmp_path, monkeypatch):
     assert edits[6]["icon_custom_emoji_id"] == "C"
     assert {d["message_thread_id"] for m, d in calls if m == "deleteForumTopic"} == {10, 11, 13}
     assert not any(d.get("message_thread_id") in (3, 5, 6, 7) for m, d in calls if m in ("reopenForumTopic", "deleteForumTopic"))
+    calls.clear()
+    out = r.run(api=api, pause=0, top=15, only_delete=["latest availabilities"])
+    assert out["deleted"] == ["Latest Availabilities"]
+    assert [d["message_thread_id"] for m, d in calls if m == "deleteForumTopic"] == [12]
+    assert not any(m == "editForumTopic" for m, d in calls)

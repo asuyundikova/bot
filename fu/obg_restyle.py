@@ -45,7 +45,8 @@ def match(name: str) -> str | None:
     return hits[0] if len(hits) == 1 else None
 
 
-def run(api=None, pause: float = 0.12, top: int | None = None) -> dict:
+def run(api=None, pause: float = 0.12, top: int | None = None, only_delete: list[str] | None = None) -> dict:
+    """only_delete — названия её тем, которые надо только удалить (без переименования остальных)."""
     st = json.loads(TOPICS.read_text(encoding="utf-8")) if TOPICS.exists() else {}
     chat, mine = st.get("chat_id"), st.get("topics") or {}
     out = {"renamed": 0, "deleted": [], "kept": [], "failed": {}}
@@ -93,6 +94,21 @@ def run(api=None, pause: float = 0.12, top: int | None = None) -> dict:
                 old[i] = {"name": made.get("name") or "", "icon": made.get("icon_custom_emoji_id") or ""}
         if pause:
             time.sleep(pause)
+    if only_delete is not None:
+        want = {x.strip().lower() for x in only_delete}
+        for i, v in sorted(old.items()):
+            if v["name"].strip().lower() not in want:
+                out["kept"].append(v["name"])
+                continue
+            r = call("deleteForumTopic", message_thread_id=i)
+            if r.get("ok"):
+                out["deleted"].append(v["name"])
+            else:
+                out["failed"][v["name"][:40]] = str(r.get("description"))[:120]
+        if not out["deleted"] and not out["failed"]:
+            out["failed"]["*"] = "такой темы не нашла"
+        (LAST.parent / "obg_restyle_drop.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+        return out
     icons = Counter(v["icon"] for v in old.values() if v["icon"])
     house = icons.most_common(1)[0][0] if icons else ""
     case = ""
