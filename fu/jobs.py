@@ -194,6 +194,15 @@ def _groups_admins():
     return f"Список групп с админами отправлен: {n}, с админом {k}"
 
 
+def _regroup_obg():
+    from . import regroup, tg
+    r = regroup.switch_to_obg()
+    tg.send("🔁 Группы агентств снова в режиме OBG: карточки только по группам, где тебя нет, текст — «Это Аида с OBG… "
+            f"добавь мой новый номер». Убрала карточки по группам, где ты уже состоишь: {r['skipped']}; "
+            f"вернула прежний текст в остальных: {r['rewritten'] - r['skipped'] if r['rewritten'] >= r['skipped'] else 0}.")
+    return f"Группы: режим OBG, снято как «уже в группе» {r['skipped']}, карточек переписано {r['rewritten']}"
+
+
 def _contacts_sheet():
     from . import callsheet
     src = callsheet.latest_vcf()
@@ -221,6 +230,7 @@ def _agencies_mark():
 
 JOBS = {
     "agencies_mark": ("Список агентств: пересчитать отметки групп", _agencies_mark, lambda: True),
+    "regroup_obg": ("Группы агентств: режим OBG (только где меня нет)", _regroup_obg, lambda: True),
     "regroup_samana": ("Группы агентств: режим Samana", _regroup_samana, lambda: True),
     "groups_admins": ("Список моих групп с админами", _groups_admins, lambda: True),
     "groups_list": ("Список моих групп файлом", _groups_list, lambda: True),

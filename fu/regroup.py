@@ -572,6 +572,19 @@ def switch_to_samana() -> dict:
     return {"returned": back, "rewritten": len(cards)}
 
 
+def switch_to_obg() -> dict:
+    """Обратно к задаче «вернуться в группы OBG»: текст «Это Аида с OBG… добавь мой новый номер»,
+    агентства, где она уже состоит в группе, снимаются с очереди, их карточки гаснут."""
+    _ensure()
+    set_settings(mode="obg")
+    with db.conn() as c:
+        cards = [r["agency_key"] for r in c.execute("SELECT agency_key FROM rg_targets WHERE status='card'")]
+    for k in cards:
+        update(k, text=write_text(get(k)))
+    skipped = apply_joined()
+    return {"rewritten": len(cards), "skipped": skipped}
+
+
 def set_settings(**kw) -> dict:
     s = {**settings(), **{k: v for k, v in kw.items() if v not in (None, "")}}
     db.kv_set("regroup_settings", s)

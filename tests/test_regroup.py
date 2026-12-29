@@ -301,3 +301,19 @@ def test_export_groups_with_admins(env, tmp_cfg, tmp_path):
     rows = list(openpyxl.load_workbook(out).active.iter_rows(values_only=True))
     assert rows[0][6:8] == ("Админ 1 — имя", "Админ 1 — номер") and n == len(rows) - 1
     assert 1 <= k <= n and any(str(r[7] or "").startswith("+") for r in rows[1:])
+
+
+def test_switch_back_to_obg(env, tmp_cfg, tmp_path):
+    load(tmp_path, "my_groups", "directory")
+    regroup.set_settings(active=True, new_phone="971500000099")
+    regroup.switch_to_samana()
+    first = regroup.tick(datetime(2026, 12, 1, 10, 0, tzinfo=DXB))
+    second = regroup.tick(datetime(2026, 12, 1, 12, 0, tzinfo=DXB))
+    assert "Samana" in regroup.get(first)["text"] and second and second != first
+    regroup.db.kv_set("wa_groups", {"": ["Thrive Agents OG", "A&A Off-Plan"]}) if False else None
+    regroup.set_joined_groups(["Thrive Agents OG"], "")          # в режиме Samana это никого не снимает
+    assert regroup.get("thrive state")["status"] == "card"
+    r = regroup.switch_to_obg()
+    assert r["skipped"] == 1 and regroup.get("thrive state")["status"] == "joined"   # где она уже есть — не пишем
+    other = regroup.get("allsopp allsopp")
+    assert other["status"] == "card" and "OBG" in other["text"] and "Samana" not in other["text"]
