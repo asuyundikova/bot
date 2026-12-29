@@ -79,8 +79,7 @@ def main(argv=None):
         from . import jobs, tg
         res = jobs.run(a.names)
         print("\n".join(res))
-        if a.notify:
-            tg.system("jobs: " + " | ".join(res))
+        tg.system("jobs: " + " | ".join(res))          # итог задач — в служебный журнал (его видно в отчёте)
     elif a.cmd == "inbox-key":
         from .sealed import public_pem
         print(public_pem(), end="")
