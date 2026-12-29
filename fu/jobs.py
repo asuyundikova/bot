@@ -192,6 +192,16 @@ def _obg_media():
     return f"OBG media: {r['sent']} sent, {len(r['failed'])} failed"
 
 
+def _obg_restyle():
+    from . import obg_restyle, tg
+    r = obg_restyle.run()
+    bad = "; ".join(f"{k} ({v})" for k, v in list(r["failed"].items())[:6])
+    tg.send(f"🏠 Группа OBG: темы с материалами переименованы в твоём стиле — {r['renamed']}; пустых старых тем удалено — "
+            f"{len(r['deleted'])}." + (f"\nНе трогала (без домика): {tg.esc(', '.join(r['kept'])[:300])}" if r["kept"] else "")
+            + (f"\n⚠️ Не получилось: {tg.esc(bad)}" if bad else ""))
+    return f"OBG restyle: renamed {r['renamed']}, deleted {len(r['deleted'])}, kept {len(r['kept'])}, failed {len(r['failed'])}"
+
+
 def _muse_next():
     from . import muse
     why = muse.next_regroup()
@@ -262,6 +272,7 @@ JOBS = {
     "regroup_obg": ("Группы агентств: режим OBG (только где меня нет)", _regroup_obg, lambda: True),
     "regroup_samana": ("Группы агентств: режим Samana", _regroup_samana, lambda: True),
     "obg_media": ("Фото, видео и планировки OBG -> темы группы", _obg_media, lambda: True),
+    "obg_restyle": ("Группа OBG: темы в стиле Аиды, пустые старые удалить", _obg_restyle, lambda: True),
     "muse_next": ("Следующее задание для Muse (карточкой)", _muse_next, lambda: True),
     "groups_admins": ("Список моих групп с админами", _groups_admins, lambda: True),
     "groups_list": ("Список моих групп файлом", _groups_list, lambda: True),
