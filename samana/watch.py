@@ -2,7 +2,11 @@
 
 Runs nonstop on the VPS (followup-samana.service):
   - deletes "X joined / X added Y / X left" service messages in the group right away;
-  - sends Aida a Telegram DM as soon as someone leaves.
+  - sends Aida a Telegram DM as soon as someone leaves;
+  - bans members who left by themselves (Aida asked: never re-add people who left);
+  - files Aida sends the bot -> pinned in her chat; availability PDFs get published, other files (e.g. REIDIN reports)
+    are only collected for drafts;
+  - videos Aida sends the bot -> short acknowledgement (the cloud session copies them into the group).
 Standard library only. Token: FU_SAMANA_BOT_TOKEN in .env (delivered sealed, see fu/sealed.py).
 Until the token is there the service just waits, so it never crash-loops."""
 from __future__ import annotations
@@ -47,7 +51,35 @@ def who(u: dict) -> str:
     return name + (f" (@{u['username']})" if u.get("username") else "") + f" · id {u['id']}"
 
 
+def is_pdf(m: dict) -> bool:
+    d = m.get("document") or {}
+    return d.get("mime_type") == "application/pdf" or (d.get("file_name") or "").lower().endswith(".pdf")
+
+
+def is_video(m: dict) -> bool:
+    return bool(m.get("video")) or ((m.get("document") or {}).get("mime_type") or "").startswith("video/")
+
+
+def handle_dm(tok: str, m: dict) -> None:
+    if (m.get("document") and not is_video(m)) or m.get("photo"):
+        # every file is pinned = "waiting for the cloud job"; the job takes pins one by one and unpins them
+        api(tok, "pinChatMessage", http_timeout=30, chat_id=REPORT_TO, message_id=m["message_id"], disable_notification=True)
+        name = ((m.get("document") or {}).get("file_name") or "").lower()
+        if is_pdf(m) and any(w in name for w in ("inventory", "availability", "availabilty", "stock")):
+            text = "📥 Got the availability file. It will be posted to the group shortly."
+        else:
+            text = ("📄 Got the file. It is not an availability list, so nothing goes to the group. "
+                    "Claude will prepare a draft from it and show it to you first.")
+        api(tok, "sendMessage", http_timeout=30, chat_id=REPORT_TO, reply_to_message_id=m["message_id"], text=text)
+    elif is_video(m):
+        api(tok, "sendMessage", http_timeout=30, chat_id=REPORT_TO, reply_to_message_id=m["message_id"],
+            text=f"🎬 Got the video (#{m['message_id']}). Tell Claude which topic it is for, and it will be added to the group.")
+
+
 def handle(tok: str, m: dict) -> None:
+    if (m.get("chat") or {}).get("id") == REPORT_TO:
+        handle_dm(tok, m)
+        return
     if (m.get("chat") or {}).get("id") != CHAT:
         return
     if not (m.get("new_chat_members") or m.get("left_chat_member")):
@@ -57,6 +89,10 @@ def handle(tok: str, m: dict) -> None:
     if lm and not lm.get("is_bot"):
         by = m.get("from") or {}
         how = "left the group" if by.get("id") == lm.get("id") else f"was removed by {by.get('first_name', 'an admin')}"
+        if by.get("id") == lm.get("id"):   # left by themselves -> ban, so Aida never re-adds them
+            res = api(tok, "banChatMember", http_timeout=30, chat_id=CHAT, user_id=lm["id"])
+            if res.get("ok"):
+                how += " — banned (to let them back: group → Edit → Removed users → unban)"
         api(tok, "sendMessage", http_timeout=30, chat_id=REPORT_TO,
             text=f"👋 SAMANA Projects | Aida\n{who(lm)} {how}.")
 
