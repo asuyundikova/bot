@@ -57,6 +57,26 @@ def build_prompt(items: list[dict], notes: str, recent: list[str]) -> str:
 """
 
 
+def target() -> str:
+    """Собственный номер Аиды для постов (контакт «Aida AI Assistant»). Задаёт только она сама, в боте."""
+    from .phones import normalize
+    return normalize(db.kv_get("daily_post_wa", "") or CFG.wa_phone2, CFG.default_country_code) or ""
+
+
+def to_whatsapp(res: dict, now: datetime) -> bool:
+    """Кладёт пост в очередь моста — только на собственный номер Аиды (не клиентам и не в группы)."""
+    from . import wa_live
+    phone = target()
+    if not phone or not CFG.wa_send:
+        return False
+    stamp = now.strftime("%Y%m%d%H%M")
+    with wa_live.outbox_for(phone).open("a", encoding="utf-8") as f:
+        for lang in ("en", "ru"):
+            f.write(json.dumps({"ref": f"dp{stamp}{lang}", "phone": phone, "text": res[f"post_{lang}"],
+                                "approved_at": int(now.timestamp())}, ensure_ascii=False) + "\n")
+    return True
+
+
 def make(now: datetime | None = None) -> dict:
     now = now or _now()
     items = fresh_news(now)
@@ -69,9 +89,12 @@ def make(now: datetime | None = None) -> dict:
     res = llm.ask_json(build_prompt(items, notes, recent), SCHEMA)
     db.kv_set("daily_post_topics", (recent + [res["topic"]])[-10:])
     e = tg.esc
+    wa = to_whatsapp(res, now)
     tg.send(f"📣 <b>Пост дня</b> — {e(res['topic'])}\n\nEN (нажми на текст — скопируется):\n{tg.copy_block(res['post_en'])}"
-            f"\n\nRU:\n{tg.copy_block(res['post_ru'])}\n\n<i>Источник: {e(res['source'])}. Я никуда его не публикую — "
-            f"это заготовка для групп.</i>")
+            f"\n\nRU:\n{tg.copy_block(res['post_ru'])}\n\n<i>Источник: {e(res['source'])}. "
+            + ("Отправила на твой номер Aida AI Assistant в WhatsApp." if wa else
+               "В WhatsApp не отправила: скажи мне «посты дня шли на номер …» со своим номером.")
+            + " В группы я ничего не публикую.</i>")
     return res
 
 

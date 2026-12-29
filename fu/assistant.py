@@ -45,7 +45,7 @@ SCHEMA = {
                                                     "mail_settings", "mail_test", "mail_unsub", "mail_status",
                                                     "agency_show", "agencies_export", "agencies_status", "agencies_import",
                                                     "coach_start", "coach_pause", "coach_lesson", "coach_roleplay",
-                                                    "coach_log", "coach_report", "samana_notes", "contacts_sheet", "groups_list", "groups_admins", "wa_message", "daily_post"]},
+                                                    "coach_log", "coach_report", "samana_notes", "contacts_sheet", "groups_list", "groups_admins", "wa_message", "daily_post", "daily_post_to"]},
                 "count": {"type": "integer", "description": "coach_log: сколько"},
                 "what": {"type": "string", "enum": ["meetings", "agent_touches", "followups", "posts"],
                          "description": "coach_log: что считать"},
@@ -126,6 +126,8 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
 - remind (title, when, text = что сказать при возврате) — «напомни мне вернуться к этому»: в боте придёт
   сообщение с кнопкой «↩️ Вернуться к этому».
 - daily_post — «дай пост на сегодня / ещё один пост для групп»: бот пришлёт готовый текст EN+RU (сам не публикует).
+- daily_post_to (phone) — «посты дня шли на номер …»: СОБСТВЕННЫЙ номер Аиды (её контакт «Aida AI Assistant»),
+  куда бот кладёт пост дня в WhatsApp. Только когда она сама называет номер как свой; номера клиентов и агентов сюда нельзя.
 - wa_message (phone или client_name, text) — «напиши/отправь такому-то в WhatsApp: …». Ты только готовишь карточку:
   text — ровно то, что продиктовала Аида (исправь опечатки распознавания, смысл не меняй; если просит «составь» —
   составь коротко, на языке клиента). Отправка — её двумя кнопками. Один человек за раз: на просьбу «разошли всем /
@@ -255,6 +257,13 @@ def apply(actions: list[dict]) -> None:
             if phone:
                 tg.send(f"🧠 Разбираю {tg.esc(a.get('client_name') or phone)}…")
                 copilot.run_and_post(phone, "reply", a.get("text", ""))
+        elif t == "daily_post_to":
+            phone = normalize(a.get("phone"), CFG.default_country_code)
+            if phone:
+                db.kv_set("daily_post_wa", phone)
+                tg.send(f"📣 Пост дня буду присылать в WhatsApp на +{tg.esc(phone)} (твой номер).")
+            else:
+                tg.send("Не разобрала номер — пришли его цифрами.")
         elif t == "daily_post":
             from . import daily_post
             tg.send("📣 Пишу пост дня…")
