@@ -124,3 +124,19 @@ def test_long_card_keeps_reply_block(env):
     assert len(t) <= 4000 and t.endswith("</code>") and "<code>" in t
     from fu import tg
     assert tg.copy_button("я" * 300) == []  # длиннее лимита Telegram — только блок
+
+
+def test_manual_message_makes_card_and_never_sends_itself(env, tmp_cfg, monkeypatch):
+    sent, calls = env
+    monkeypatch.setattr(tmp_cfg, "wa_send", True)
+    assert copilot.manual("Олег, добрый день! Высылаю план оплаты.", name="олег") == ""
+    d = copilot.get(1)
+    assert d["phone"] == "971500000010" and d["mode"] == "manual" and not calls       # без LLM
+    data = [b.get("callback_data") for r in copilot.buttons(d) for b in r]
+    assert "x:send:1" in data and "x:alt:1" not in data
+    assert not (tmp_cfg.data_dir / "wa" / "outbox.jsonl").exists()                    # сам ничего не отправил
+    assert "не нашла" in copilot.manual("привет", name="Никто")
+    assert copilot.manual("", name="олег")
+    get_store().update("971500000010", status="do_not_contact")
+    assert "не пишем" in copilot.manual("привет", name="Олег")
+    assert "не пишем" in copilot.manual("привет", phone="+971 50 000 0010")

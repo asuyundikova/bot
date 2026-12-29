@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from datetime import date, datetime
 
 from . import db, news, phones, tg
+from .phones import normalize
 from .config import CFG
 from .store import get_store
 
@@ -151,6 +153,55 @@ def analyze(key: str, mode: str = "reply", extra: str = "", lead: dict | None = 
     return {"id": cid, "row": row, "res": res, "phone": phone}
 
 
+# ---------- сообщение по команде Аиды («напиши такому-то в WhatsApp: …») ----------
+
+BLOCKED = ("do_not_contact", "closed", "excluded", "paused")
+
+
+def find_people(name: str) -> list[dict]:
+    """Люди из списка, у кого все слова запроса есть в имени. Только с номером."""
+    words = [w for w in re.split(r"\W+", (name or "").lower()) if len(w) > 1]
+    if not words:
+        return []
+    out = [r for r in get_store().all()
+           if r.get("phone") and all(w in (r.get("name") or "").lower() for w in words)]
+    exact = [r for r in out if (r.get("name") or "").strip().lower() == (name or "").strip().lower()]
+    return exact or out
+
+
+def manual(text: str, phone: str = "", name: str = "") -> str:
+    """Готовит карточку с текстом Аиды и кнопкой отправки. Сам ничего не отправляет.
+    Возвращает пустую строку или объяснение, почему карточки нет."""
+    text = (text or "").strip()
+    if not text:
+        return "не вижу текста сообщения"
+    phone = normalize(phone, CFG.default_country_code) if phone else ""
+    row = None
+    if not phone:
+        found = find_people(name)
+        if not found:
+            return f"не нашла «{name}» в списке — пришли номер"
+        if len(found) > 1:
+            names = "; ".join(f"{r.get('name')} +{r.get('phone')}" for r in found[:6])
+            return f"нашлось несколько: {names}. Напиши точнее или пришли номер"
+        row, phone = found[0], normalize(found[0]["phone"], CFG.default_country_code)
+    else:
+        row = next((r for r in get_store().all()
+                    if normalize(r.get("phone"), CFG.default_country_code) == phone), None)
+    if not phone:
+        return "номер не распознан"
+    if row and (row.get("status") or "").lower() in BLOCKED:
+        return f"{row.get('name') or phone}: статус «{row.get('status')}» — этому человеку не пишем"
+    key = (row or {}).get("key") or phone
+    res = {"stage": "по твоей команде", "summary": "Сообщение по твоей команде. Уйдёт только после «Да, отправить»."}
+    _ensure_table()
+    with db.conn() as c:
+        cid = c.execute("INSERT INTO copilot (key, phone, mode, analysis, reply) VALUES (?,?,?,?,?)",
+                        (key, phone, "manual", json.dumps(res, ensure_ascii=False), text)).lastrowid
+    post(get(cid))
+    return ""
+
+
 # ---------- карточка в Telegram ----------
 
 def get(cid: int) -> dict | None:
@@ -214,8 +265,9 @@ def buttons(d: dict) -> list[list[dict]]:
         row.append({"text": "✅ Отправить", "callback_data": f"x:send:{cid}"})
     row.append({"text": "✏️ Свой текст", "callback_data": f"x:edit:{cid}"})
     b.append(row)
-    b.append([{"text": "🔄 Другой вариант", "callback_data": f"x:alt:{cid}"},
-              {"text": "🔍 Ещё варианты", "callback_data": f"x:more:{cid}"}])
+    if d.get("mode") != "manual":       # у сообщения по команде других вариантов нет
+        b.append([{"text": "🔄 Другой вариант", "callback_data": f"x:alt:{cid}"},
+                  {"text": "🔍 Ещё варианты", "callback_data": f"x:more:{cid}"}])
     store_row = get_store().get(d["key"]) or {}
     if CFG.crm_enabled and store_row.get("crm_id") and d["res"].get("crm_note"):
         b.append([{"text": "📝 Разбор в CRM", "callback_data": f"x:note:{cid}"}])
