@@ -45,7 +45,10 @@ SCHEMA = {
                                                     "mail_settings", "mail_test", "mail_unsub", "mail_status",
                                                     "agency_show", "agencies_export", "agencies_status", "agencies_import",
                                                     "coach_start", "coach_pause", "coach_lesson", "coach_roleplay",
-                                                    "coach_log", "coach_report", "samana_notes", "contacts_sheet", "groups_list", "groups_admins", "wa_message", "daily_post", "daily_post_to"]},
+                                                    "coach_log", "coach_report", "samana_notes", "contacts_sheet", "groups_list", "groups_admins", "wa_message", "daily_post", "daily_post_to", "muse_task"]},
+                "kind": {"type": "string", "enum": ["agent", "client", "admin", "group"], "description": "muse_task: кому"},
+                "group": {"type": "string", "description": "muse_task: точное название группы"},
+                "agency": {"type": "string"}, "urgent": {"type": "boolean"},
                 "count": {"type": "integer", "description": "coach_log: сколько"},
                 "what": {"type": "string", "enum": ["meetings", "agent_touches", "followups", "posts"],
                          "description": "coach_log: что считать"},
@@ -128,6 +131,10 @@ data/chats/*.txt (переписки WhatsApp), data/news/*.md (новости),
 - daily_post — «дай пост на сегодня / ещё один пост для групп»: бот пришлёт готовый текст EN+RU (сам не публикует).
 - daily_post_to (phone) — «посты дня шли на номер …»: СОБСТВЕННЫЙ номер Аиды (её контакт «Aida AI Assistant»),
   куда бот кладёт пост дня в WhatsApp. Только когда она сама называет номер как свой; номера клиентов и агентов сюда нельзя.
+- muse_task (kind agent/client/admin/group; client_name, phone или group; agency; lang ru/en; text; urgent) —
+  «задание для Muse / пусть Muse напишет такому-то …»: бот кладёт задание на собственный WhatsApp Аиды, отправляет её
+  помощник Muse. Одно задание — один получатель, только по её прямой просьбе в этом сообщении; text — готовый текст
+  целиком с именем получателя, без обещаний доходности и выдуманных цен. Списком не создавать.
 - wa_message (phone или client_name, text) — «напиши/отправь такому-то в WhatsApp: …». Ты только готовишь карточку:
   text — ровно то, что продиктовала Аида (исправь опечатки распознавания, смысл не меняй; если просит «составь» —
   составь коротко, на языке клиента). Отправка — её двумя кнопками. Один человек за раз: на просьбу «разошли всем /
@@ -257,6 +264,13 @@ def apply(actions: list[dict]) -> None:
             if phone:
                 tg.send(f"🧠 Разбираю {tg.esc(a.get('client_name') or phone)}…")
                 copilot.run_and_post(phone, "reply", a.get("text", ""))
+        elif t == "muse_task":
+            from . import muse
+            why = muse.task(a.get("kind") or "agent", a.get("text", ""), a.get("client_name", ""), a.get("phone", ""),
+                            a.get("group", ""), a.get("agency", ""), a.get("lang") or "en", bool(a.get("urgent")))
+            who = a.get("group") or a.get("client_name") or a.get("phone") or ""
+            tg.send(("✋ Задание для Muse не создала: " + tg.esc(why)) if why else
+                    f"📨 Задание для Muse ушло на твой WhatsApp: {tg.esc(who)}")
         elif t == "daily_post_to":
             phone = normalize(a.get("phone"), CFG.default_country_code)
             if phone:
