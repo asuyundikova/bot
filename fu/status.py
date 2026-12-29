@@ -107,6 +107,15 @@ def build() -> str:
             lines.append("- Обучение: " + (f"{'идёт' if cs.get('active') else 'на паузе'}, старт {cs.get('start')}, "
                                            f"неделя {coach.week()}, урок в {cs.get('morning', '08:15')}, последние события: "
                                            f"{cs.get('last')}" if cs.get("start") else "не запущено"))
+            try:        # к каким коннекторам подключён Claude на сервере (имена и состояние, без ключей)
+                import re as _re
+                import subprocess as _sp2
+                r = _sp2.run([CFG.claude_bin, "mcp", "list"], capture_output=True, text=True, timeout=90)
+                rows = [_re.sub(r"https?://\S+", "<url>", x.strip())[:160] for x in (r.stdout + r.stderr).splitlines()
+                        if x.strip() and not x.lower().startswith("checking")]
+                lines.append("- Коннекторы Claude на сервере: " + (" | ".join(rows[:15]) or "список пуст"))
+            except Exception as ex:
+                lines.append(f"- Коннекторы Claude на сервере: не прочиталось ({type(ex).__name__})")
             try:        # группа OBG с темами (бот AIDA Groups): что уже сделано и чего ему не хватает
                 import json as _json
                 import subprocess as _sp
